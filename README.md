@@ -22,10 +22,11 @@ Mobile calorie and macro tracker built with **Rust + Tauri 2.0**, local **SQLite
 .\run-dev.ps1
 ```
 
-Or run the compiled debug binary directly after building:
+To build a standalone `.exe` that runs without the Vite dev server (keep `WebView2Loader.dll` next to it, or build an installer with `npx tauri build`):
 
 ```powershell
-src-tauri\target\debug\calori-rust.exe
+$env:RUSTUP_TOOLCHAIN = "stable-x86_64-pc-windows-gnu"
+npx tauri build --no-bundle
 ```
 
 ## Run Tests
