@@ -1,0 +1,29 @@
+[package]
+name = "calori-rust"
+version = "0.1.0"
+description = "Mobile calorie and macro tracker built with Rust, Tauri 2, SQLite, and Gemini Vision API"
+authors = ["calori-rust"]
+edition = "2021"
+
+[lib]
+name = "calori_rust_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.32", features = ["bundled"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+base64 = "0.22"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1", features = ["v4"] }
+dotenvy = "0.15"
+thiserror = "2"
+
+[dev-dependencies]
+tempfile = "3"
