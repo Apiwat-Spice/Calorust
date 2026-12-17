@@ -1,0 +1,394 @@
+import { useEffect, useMemo, useState } from "react";
+import {
+  ArrowUpRight,
+  ChevronLeft,
+  ChevronRight,
+  Plus,
+} from "lucide-react";
+import { formatError, getDayDetail, getMonthSummaries } from "../api";
+import {
+  MEAL_LABELS,
+  STATUS_DOT_CLASS,
+  STATUS_LABELS,
+  type DayDetail,
+  type DaySummary,
+  type GoalStatus,
+} from "../types";
+import {
+  THAI_WEEKDAYS_SHORT,
+  formatThaiDateWithBeYear,
+  formatThaiMonthYear,
+  getMonthGrid,
+  parseIsoDate,
+  todayIso,
+} from "../utils/date";
+import { FoodThumbnail } from "./FoodThumbnail";
+import { MacroBars } from "./MacroBars";
+
+interface CalendarViewProps {
+  selectedDate: string;
+  refreshKey: number;
+  onJumpToDate: (date: string) => void;
+  onAddFoodForDate: (date: string) => void;
+}
+
+const STATUS_RING_CLASS: Record<GoalStatus, string> = {
+  onTarget: "ring-1.5 ring-emerald-500/70 bg-emerald-50/70 dark:bg-emerald-500/10",
+  under: "ring-1.5 ring-amber-400/70 bg-amber-50/60 dark:bg-amber-500/10",
+  over: "ring-1.5 ring-rose-500/70 bg-rose-50/60 dark:bg-rose-500/10",
+  empty: "",
+};
+
+export function CalendarView({
+  selectedDate,
+  refreshKey,
+  onJumpToDate,
+  onAddFoodForDate,
+}: CalendarViewProps) {
+  const initialDate = parseIsoDate(selectedDate);
+  const [year, setYear] = useState(initialDate.getFullYear());
+  const [month, setMonth] = useState(initialDate.getMonth() + 1);
+  const [activeDate, setActiveDate] = useState(selectedDate);
+
+  const [summaries, setSummaries] = useState<DaySummary[]>([]);
+  const [monthLoading, setMonthLoading] = useState(true);
+  const [monthError, setMonthError] = useState<string | null>(null);
+
+  const [dayDetail, setDayDetail] = useState<DayDetail | null>(null);
+  const [dayLoading, setDayLoading] = useState(true);
+
+  const today = todayIso();
+
+  useEffect(() => {
+    let cancelled = false;
+    setMonthLoading(true);
+    setMonthError(null);
+    getMonthSummaries(year, month)
+      .then((list) => {
+        if (!cancelled) setSummaries(list);
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) setMonthError(formatError(err));
+      })
+      .finally(() => {
+        if (!cancelled) setMonthLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [year, month, refreshKey]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setDayLoading(true);
+    getDayDetail(activeDate)
+      .then((detail) => {
+        if (!cancelled) setDayDetail(detail);
+      })
+      .catch(() => {
+        if (!cancelled) setDayDetail(null);
+      })
+      .finally(() => {
+        if (!cancelled) setDayLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeDate, refreshKey]);
+
+  const cells = useMemo(() => getMonthGrid(year, month), [year, month]);
+
+  const summaryMap = useMemo(() => {
+    const map = new Map<string, DaySummary>();
+    for (const s of summaries) {
+      map.set(s.date, s);
+    }
+    return map;
+  }, [summaries]);
+
+  const monthStats = useMemo(() => {
+    const logged = summaries.filter((s) => s.logCount > 0);
+    const loggedDays = logged.length;
+    const avgCalories =
+      loggedDays > 0
+        ? Math.round(
+            logged.reduce((sum, s) => sum + s.totalCalories, 0) / loggedDays,
+          )
+        : 0;
+    const onTargetDays = logged.filter((s) => s.status === "onTarget").length;
+    return { loggedDays, avgCalories, onTargetDays };
+  }, [summaries]);
+
+  function goPrevMonth() {
+    if (month === 1) {
+      setYear((y) => y - 1);
+      setMonth(12);
+    } else {
+      setMonth((m) => m - 1);
+    }
+  }
+
+  function goNextMonth() {
+    if (month === 12) {
+      setYear((y) => y + 1);
+      setMonth(1);
+    } else {
+      setMonth((m) => m + 1);
+    }
+  }
+
+  function goTodayMonth() {
+    const now = new Date();
+    setYear(now.getFullYear());
+    setMonth(now.getMonth() + 1);
+    setActiveDate(today);
+  }
+
+  return (
+    <div className="pb-28">
+      <header className="sticky top-0 z-20 bg-slate-50/90 dark:bg-slate-950/90 backdrop-blur-md border-b border-slate-200/70 dark:border-slate-800/70 px-4 py-3.5">
+        <div className="flex items-center justify-between">
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+              ปฏิทินการกิน
+            </p>
+            <h1 className="text-lg font-bold text-slate-900 dark:text-white">
+              {formatThaiMonthYear(year, month)}
+            </h1>
+          </div>
+
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={goTodayMonth}
+              className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300 hover:bg-emerald-200 dark:hover:bg-emerald-500/30 transition-colors mr-1"
+            >
+              วันนี้
+            </button>
+            <button
+              type="button"
+              onClick={goPrevMonth}
+              aria-label="เดือนก่อนหน้า"
+              className="w-8 h-8 rounded-xl flex items-center justify-center bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={goNextMonth}
+              aria-label="เดือนถัดไป"
+              className="w-8 h-8 rounded-xl flex items-center justify-center bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="px-4 pt-4 space-y-4">
+        {monthError && (
+          <div className="rounded-2xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 px-4 py-3 text-xs text-rose-700 dark:text-rose-300">
+            {monthError}
+          </div>
+        )}
+
+        {/* Monthly Summary Banner */}
+        <section className="grid grid-cols-3 gap-2.5">
+          <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-3 text-center shadow-xs">
+            <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              วันที่บันทึก
+            </p>
+            <p className="mt-1 text-xl font-bold text-slate-900 dark:text-white tabular-nums">
+              {monthStats.loggedDays}
+              <span className="text-xs font-normal text-slate-400 ml-0.5">วัน</span>
+            </p>
+          </div>
+
+          <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-3 text-center shadow-xs">
+            <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              เฉลี่ย/วัน
+            </p>
+            <p className="mt-1 text-xl font-bold text-slate-900 dark:text-white tabular-nums">
+              {monthStats.avgCalories.toLocaleString()}
+              <span className="text-[10px] font-normal text-slate-400 ml-0.5">
+                kcal
+              </span>
+            </p>
+          </div>
+
+          <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-3 text-center shadow-xs">
+            <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              ถึงเป้า
+            </p>
+            <p className="mt-1 text-xl font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+              {monthStats.onTargetDays}
+              <span className="text-xs font-normal text-slate-400 ml-0.5">วัน</span>
+            </p>
+          </div>
+        </section>
+
+        {/* Calendar Grid */}
+        <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4 shadow-xs">
+          <div className="grid grid-cols-7 gap-1 mb-2">
+            {THAI_WEEKDAYS_SHORT.map((dow) => (
+              <div
+                key={dow}
+                className="text-center text-[11px] font-semibold text-slate-400 dark:text-slate-500 py-1"
+              >
+                {dow}
+              </div>
+            ))}
+          </div>
+
+          <div className={`grid grid-cols-7 gap-1.5 ${monthLoading ? "opacity-60" : ""}`}>
+            {cells.map((cell) => {
+              const summary = summaryMap.get(cell.date);
+              const status: GoalStatus = summary?.status ?? "empty";
+              const isSelected = cell.date === activeDate;
+              const isTodayCell = cell.date === today;
+
+              return (
+                <button
+                  key={cell.date}
+                  type="button"
+                  onClick={() => {
+                    setActiveDate(cell.date);
+                    if (!cell.inMonth) {
+                      const d = parseIsoDate(cell.date);
+                      setYear(d.getFullYear());
+                      setMonth(d.getMonth() + 1);
+                    }
+                  }}
+                  className={`relative flex flex-col items-center justify-center h-11 rounded-2xl transition-all ${
+                    isSelected
+                      ? "bg-emerald-500 text-white shadow-sm shadow-emerald-500/30 font-bold"
+                      : cell.inMonth
+                        ? `${STATUS_RING_CLASS[status]} text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800`
+                        : "text-slate-300 dark:text-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800/40"
+                  }`}
+                >
+                  <span
+                    className={`text-xs tabular-nums leading-none ${
+                      isTodayCell && !isSelected
+                        ? "font-extrabold text-emerald-600 dark:text-emerald-400 underline decoration-emerald-500 decoration-2 underline-offset-2"
+                        : "font-semibold"
+                    }`}
+                  >
+                    {cell.dayNumber}
+                  </span>
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full mt-1.5 ${
+                      isSelected
+                        ? status === "empty"
+                          ? "bg-white/40"
+                          : "bg-white"
+                        : cell.inMonth
+                          ? STATUS_DOT_CLASS[status]
+                          : "bg-transparent"
+                    }`}
+                  />
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Legend */}
+          <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+            {(["onTarget", "under", "over", "empty"] as const).map((st) => (
+              <div key={st} className="flex items-center gap-1.5">
+                <span className={`w-2 h-2 rounded-full ${STATUS_DOT_CLASS[st]}`} />
+                <span>{STATUS_LABELS[st]}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* Selected Day Summary Card */}
+        <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4 shadow-xs space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                {formatThaiDateWithBeYear(activeDate)}
+              </h2>
+              {dayDetail && (
+                <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
+                  {Math.round(dayDetail.summary.totalCalories).toLocaleString()} /{" "}
+                  {Math.round(dayDetail.summary.goal.calories).toLocaleString()} kcal ·{" "}
+                  {STATUS_LABELS[dayDetail.summary.status]}
+                </p>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => onAddFoodForDate(activeDate)}
+                aria-label="เพิ่มอาหารวันนี้"
+                className="w-8 h-8 rounded-xl flex items-center justify-center bg-emerald-500 hover:bg-emerald-600 text-white transition-colors"
+              >
+                <Plus className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onJumpToDate(activeDate)}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors"
+              >
+                เปิดดู/เพิ่มอาหารวันนี้
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+
+          {dayLoading && !dayDetail ? (
+            <p className="text-xs text-slate-400 py-4 text-center">
+              กำลังโหลดรายละเอียด...
+            </p>
+          ) : dayDetail ? (
+            <>
+              <MacroBars
+                carbsG={dayDetail.summary.totalCarbsG}
+                proteinG={dayDetail.summary.totalProteinG}
+                fatG={dayDetail.summary.totalFatG}
+                goal={dayDetail.summary.goal}
+                compact
+              />
+
+              {dayDetail.logs.length === 0 ? (
+                <p className="text-xs text-slate-400 dark:text-slate-500 text-center py-3">
+                  ยังไม่มีรายการอาหารในวันนี้
+                </p>
+              ) : (
+                <div className="divide-y divide-slate-100 dark:divide-slate-800/80 pt-1">
+                  {dayDetail.logs.map((log) => (
+                    <div
+                      key={log.id}
+                      className="flex items-center gap-3 py-2.5 first:pt-1 last:pb-0"
+                    >
+                      <FoodThumbnail
+                        imagePath={log.imagePath}
+                        alt={log.name}
+                        size="sm"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                          {log.name}
+                        </p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                          {MEAL_LABELS[log.mealType]} · C {Math.round(log.carbsG)}g · P{" "}
+                          {Math.round(log.proteinG)}g · F {Math.round(log.fatG)}g
+                        </p>
+                      </div>
+                      <span className="shrink-0 text-xs font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                        {Math.round(log.calories).toLocaleString()} kcal
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
+          ) : null}
+        </section>
+      </main>
+    </div>
+  );
+}

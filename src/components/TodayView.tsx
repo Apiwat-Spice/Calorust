@@ -1,0 +1,387 @@
+import { useMemo, useState } from "react";
+import {
+  Camera,
+  ChevronLeft,
+  ChevronRight,
+  Coffee,
+  Cookie,
+  Moon,
+  Plus,
+  Sun,
+  Sunset,
+  Trash2,
+  UtensilsCrossed,
+} from "lucide-react";
+import {
+  MEAL_LABELS,
+  MEAL_ORDER,
+  STATUS_DOT_CLASS,
+  type DayDetail,
+  type DaySummary,
+  type FoodLog,
+  type MealType,
+} from "../types";
+import {
+  THAI_WEEKDAYS_SHORT,
+  addDays,
+  formatThaiDateShort,
+  getWeekDates,
+  parseIsoDate,
+  todayIso,
+} from "../utils/date";
+import { CalorieRing } from "./CalorieRing";
+import { FoodThumbnail } from "./FoodThumbnail";
+import { MacroBars } from "./MacroBars";
+
+interface TodayViewProps {
+  selectedDate: string;
+  onSelectDate: (date: string) => void;
+  dayDetail: DayDetail | null;
+  weekSummaries: DaySummary[];
+  loading: boolean;
+  error: string | null;
+  isDark: boolean;
+  onToggleTheme: () => void;
+  onAddFood: () => void;
+  onEditFood: (log: FoodLog) => void;
+  onDeleteFood: (id: number) => Promise<void>;
+}
+
+const MEAL_ICON: Record<MealType, typeof Coffee> = {
+  breakfast: Coffee,
+  lunch: UtensilsCrossed,
+  dinner: Sunset,
+  snack: Cookie,
+};
+
+export function TodayView({
+  selectedDate,
+  onSelectDate,
+  dayDetail,
+  weekSummaries,
+  loading,
+  error,
+  isDark,
+  onToggleTheme,
+  onAddFood,
+  onEditFood,
+  onDeleteFood,
+}: TodayViewProps) {
+  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+  const [deletingId, setDeletingId] = useState<number | null>(null);
+
+  const today = todayIso();
+  const isToday = selectedDate === today;
+  const weekDates = useMemo(() => getWeekDates(selectedDate), [selectedDate]);
+
+  const summaryByDate = useMemo(() => {
+    const map = new Map<string, DaySummary>();
+    for (const s of weekSummaries) {
+      map.set(s.date, s);
+    }
+    return map;
+  }, [weekSummaries]);
+
+  const groupedLogs = useMemo(() => {
+    const groups: Record<MealType, FoodLog[]> = {
+      breakfast: [],
+      lunch: [],
+      dinner: [],
+      snack: [],
+    };
+    if (dayDetail) {
+      for (const log of dayDetail.logs) {
+        groups[log.mealType].push(log);
+      }
+    }
+    return groups;
+  }, [dayDetail]);
+
+  async function handleConfirmDelete(id: number) {
+    setDeletingId(id);
+    try {
+      await onDeleteFood(id);
+    } finally {
+      setDeletingId(null);
+      setConfirmDeleteId(null);
+    }
+  }
+
+  const summary = dayDetail?.summary;
+  const hasLogs = (dayDetail?.logs.length ?? 0) > 0;
+
+  return (
+    <div className="pb-28">
+      {/* Sticky Header */}
+      <header className="sticky top-0 z-20 bg-slate-50/90 dark:bg-slate-950/90 backdrop-blur-md border-b border-slate-200/70 dark:border-slate-800/70 px-4 pt-3 pb-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+              CaloriRust
+            </p>
+            <div className="flex items-center gap-2 mt-0.5">
+              <h1 className="text-lg font-bold text-slate-900 dark:text-white truncate">
+                {isToday ? `วันนี้ · ${formatThaiDateShort(selectedDate)}` : formatThaiDateShort(selectedDate)}
+              </h1>
+              {!isToday && (
+                <button
+                  type="button"
+                  onClick={() => onSelectDate(today)}
+                  className="shrink-0 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300 hover:bg-emerald-200 dark:hover:bg-emerald-500/30 transition-colors"
+                >
+                  วันนี้
+                </button>
+              )}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            aria-label={isDark ? "สลับเป็นโหมดสว่าง" : "สลับเป็นโหมดมืด"}
+            className="w-9 h-9 rounded-full flex items-center justify-center bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+          >
+            {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+          </button>
+        </div>
+
+        {/* Weekly Calendar Strip */}
+        <div className="mt-3 flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => onSelectDate(addDays(selectedDate, -7))}
+            aria-label="สัปดาห์ก่อนหน้า"
+            className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-800/80 transition-colors"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+
+          <div className="grid grid-cols-7 gap-1 flex-1">
+            {weekDates.map((dateStr, idx) => {
+              const isSelected = dateStr === selectedDate;
+              const isCurrentDay = dateStr === today;
+              const dayNum = parseIsoDate(dateStr).getDate();
+              const status = summaryByDate.get(dateStr)?.status ?? "empty";
+
+              return (
+                <button
+                  key={dateStr}
+                  type="button"
+                  onClick={() => onSelectDate(dateStr)}
+                  className={`flex flex-col items-center py-1.5 rounded-2xl transition-all ${
+                    isSelected
+                      ? "bg-emerald-500 text-white shadow-sm shadow-emerald-500/30"
+                      : isCurrentDay
+                        ? "bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                        : "text-slate-600 dark:text-slate-400 hover:bg-slate-200/50 dark:hover:bg-slate-800/60"
+                  }`}
+                >
+                  <span
+                    className={`text-[10px] font-medium ${
+                      isSelected ? "text-emerald-50" : "text-slate-400 dark:text-slate-500"
+                    }`}
+                  >
+                    {THAI_WEEKDAYS_SHORT[idx]}
+                  </span>
+                  <span className="text-sm font-bold tabular-nums mt-0.5 leading-none">
+                    {dayNum}
+                  </span>
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full mt-1.5 ${
+                      isSelected
+                        ? status === "empty"
+                          ? "bg-white/40"
+                          : "bg-white"
+                        : STATUS_DOT_CLASS[status]
+                    }`}
+                  />
+                </button>
+              );
+            })}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onSelectDate(addDays(selectedDate, 7))}
+            aria-label="สัปดาห์ถัดไป"
+            className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-800/80 transition-colors"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        </div>
+      </header>
+
+      <main className="px-4 pt-4 space-y-4">
+        {error && (
+          <div className="rounded-2xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 px-4 py-3 text-xs text-rose-700 dark:text-rose-300">
+            {error}
+          </div>
+        )}
+
+        {/* Summary Card: Ring + Macros */}
+        <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 shadow-xs">
+          {loading && !summary ? (
+            <div className="h-64 flex items-center justify-center text-sm text-slate-400">
+              กำลังโหลดข้อมูล...
+            </div>
+          ) : summary ? (
+            <div className="space-y-5">
+              <CalorieRing
+                consumed={summary.totalCalories}
+                goal={summary.goal.calories}
+              />
+              <MacroBars
+                carbsG={summary.totalCarbsG}
+                proteinG={summary.totalProteinG}
+                fatG={summary.totalFatG}
+                goal={summary.goal}
+              />
+            </div>
+          ) : null}
+        </section>
+
+        {/* Meal-grouped Food List */}
+        {!hasLogs && !loading ? (
+          <section className="rounded-3xl bg-white dark:bg-slate-900 border border-dashed border-slate-300 dark:border-slate-700 p-6 text-center">
+            <div className="w-12 h-12 rounded-2xl bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mx-auto">
+              <Camera className="w-6 h-6" />
+            </div>
+            <h2 className="mt-3 text-base font-semibold text-slate-900 dark:text-white">
+              ยังไม่มีรายการอาหารวันนี้
+            </h2>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              ถ่ายรูปอาหารให้ Gemini ช่วยคำนวณแคลอรี่และสารอาหาร หรือกรอกเองได้เลย
+            </p>
+            <button
+              type="button"
+              onClick={onAddFood}
+              className="mt-4 inline-flex items-center gap-1.5 px-4 py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-600 active:scale-[0.98] text-white text-sm font-semibold shadow-sm shadow-emerald-500/25 transition-all"
+            >
+              <Plus className="w-4 h-4" />
+              เพิ่มอาหารมื้อแรก
+            </button>
+          </section>
+        ) : (
+          <section className="space-y-3">
+            {MEAL_ORDER.map((mealType) => {
+              const items = groupedLogs[mealType];
+              if (items.length === 0) return null;
+
+              const MealIcon = MEAL_ICON[mealType];
+              const mealCalories = items.reduce((acc, item) => acc + item.calories, 0);
+
+              return (
+                <div
+                  key={mealType}
+                  className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 overflow-hidden shadow-xs"
+                >
+                  <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100 dark:border-slate-800/80">
+                    <div className="flex items-center gap-2">
+                      <span className="w-7 h-7 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center">
+                        <MealIcon className="w-4 h-4" />
+                      </span>
+                      <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                        {MEAL_LABELS[mealType]}
+                      </h2>
+                      <span className="text-xs text-slate-400 dark:text-slate-500">
+                        ({items.length})
+                      </span>
+                    </div>
+                    <span className="text-xs font-bold text-slate-700 dark:text-slate-300 tabular-nums">
+                      {Math.round(mealCalories).toLocaleString()} kcal
+                    </span>
+                  </div>
+
+                  <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                    {items.map((log) => {
+                      const isConfirming = confirmDeleteId === log.id;
+                      const isDeleting = deletingId === log.id;
+
+                      return (
+                        <div
+                          key={log.id}
+                          className="flex items-start gap-3 px-4 py-3 hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => onEditFood(log)}
+                            className="flex items-start gap-3 flex-1 min-w-0 text-left"
+                          >
+                            <FoodThumbnail imagePath={log.imagePath} alt={log.name} />
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-start justify-between gap-2">
+                                <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                                  {log.name}
+                                </p>
+                                <span className="shrink-0 text-sm font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                                  {Math.round(log.calories).toLocaleString()}
+                                  <span className="text-[10px] font-medium text-slate-400 ml-0.5">
+                                    kcal
+                                  </span>
+                                </span>
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-1.5 mt-1.5 text-[11px] font-medium tabular-nums">
+                                <span className="px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                                  C {Math.round(log.carbsG)}g
+                                </span>
+                                <span className="px-2 py-0.5 rounded-md bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300">
+                                  P {Math.round(log.proteinG)}g
+                                </span>
+                                <span className="px-2 py-0.5 rounded-md bg-violet-50 dark:bg-violet-500/15 text-violet-700 dark:text-violet-300">
+                                  F {Math.round(log.fatG)}g
+                                </span>
+                              </div>
+
+                              {log.note.trim().length > 0 && (
+                                <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400 line-clamp-2">
+                                  {log.note}
+                                </p>
+                              )}
+                            </div>
+                          </button>
+
+                          <div className="shrink-0 flex items-center pt-0.5">
+                            {isConfirming ? (
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  disabled={isDeleting}
+                                  onClick={() => handleConfirmDelete(log.id)}
+                                  className="px-2 py-1 rounded-lg bg-rose-500 text-white text-[11px] font-semibold hover:bg-rose-600 disabled:opacity-50"
+                                >
+                                  {isDeleting ? "กำลังลบ" : "ลบ"}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isDeleting}
+                                  onClick={() => setConfirmDeleteId(null)}
+                                  className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[11px] font-medium"
+                                >
+                                  ยกเลิก
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteId(log.id)}
+                                aria-label={`ลบ ${log.name}`}
+                                className="p-1.5 rounded-xl text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </section>
+        )}
+      </main>
+    </div>
+  );
+}
