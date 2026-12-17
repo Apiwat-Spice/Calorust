@@ -1,0 +1,195 @@
+use crate::models::{
+    ActivityLevel, AppError, DailyGoal, FitnessGoal, Gender, GoalStatus, TdeeInput, TdeeResult,
+};
+
+pub fn evaluate_goal_status(log_count: i64, total_calories: f64, goal_calories: f64) -> GoalStatus {
+    if log_count <= 0 {
+        return GoalStatus::Empty;
+    }
+    if !goal_calories.is_finite() || goal_calories <= 0.0 {
+        return if total_calories <= 0.0 {
+            GoalStatus::Under
+        } else {
+            GoalStatus::Over
+        };
+    }
+
+    let ratio = total_calories / goal_calories;
+    if ratio < 0.90 {
+        GoalStatus::Under
+    } else if ratio <= 1.10 {
+        GoalStatus::OnTarget
+    } else {
+        GoalStatus::Over
+    }
+}
+
+pub fn calculate_tdee(input: &TdeeInput) -> Result<TdeeResult, AppError> {
+    if !(10..=120).contains(&input.age) {
+        return Err(AppError::Validation(
+            "อายุต้องอยู่ระหว่าง 10 ถึง 120 ปี".to_string(),
+        ));
+    }
+    if !input.weight_kg.is_finite() || !(20.0..=400.0).contains(&input.weight_kg) {
+        return Err(AppError::Validation(
+            "น้ำหนักต้องอยู่ระหว่าง 20 ถึง 400 กิโลกรัม".to_string(),
+        ));
+    }
+    if !input.height_cm.is_finite() || !(80.0..=250.0).contains(&input.height_cm) {
+        return Err(AppError::Validation(
+            "ส่วนสูงต้องอยู่ระหว่าง 80 ถึง 250 เซนติเมตร".to_string(),
+        ));
+    }
+
+    let gender_offset = match input.gender {
+        Gender::Male => 5.0,
+        Gender::Female => -161.0,
+    };
+
+    let bmr = 10.0 * input.weight_kg + 6.25 * input.height_cm - 5.0 * (input.age as f64)
+        + gender_offset;
+
+    let activity_multiplier = match input.activity {
+        ActivityLevel::Sedentary => 1.2,
+        ActivityLevel::Light => 1.375,
+        ActivityLevel::Moderate => 1.55,
+        ActivityLevel::Active => 1.725,
+        ActivityLevel::VeryActive => 1.9,
+    };
+
+    let tdee = bmr * activity_multiplier;
+
+    let target_calories = match input.fitness_goal {
+        FitnessGoal::Lose => (tdee - 450.0).max(1200.0),
+        FitnessGoal::Maintain => tdee,
+        FitnessGoal::Gain => tdee + 300.0,
+    }
+    .round();
+
+    let (carb_pct, protein_pct, fat_pct) = match input.fitness_goal {
+        FitnessGoal::Lose => (0.35, 0.35, 0.30),
+        FitnessGoal::Maintain => (0.45, 0.25, 0.30),
+        FitnessGoal::Gain => (0.50, 0.25, 0.25),
+    };
+
+    let carbs_g = ((target_calories * carb_pct) / 4.0).round();
+    let protein_g = ((target_calories * protein_pct) / 4.0).round();
+    let fat_g = ((target_calories * fat_pct) / 9.0).round();
+
+    Ok(TdeeResult {
+        bmr: bmr.round(),
+        tdee: tdee.round(),
+        recommended_goal: DailyGoal {
+            calories: target_calories,
+            carbs_g,
+            protein_g,
+            fat_g,
+        },
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn goal_status_boundaries() {
+        assert_eq!(evaluate_goal_status(0, 0.0, 2000.0), GoalStatus::Empty);
+        assert_eq!(evaluate_goal_status(0, 500.0, 2000.0), GoalStatus::Empty);
+        assert_eq!(evaluate_goal_status(2, 1799.0, 2000.0), GoalStatus::Under);
+        assert_eq!(
+            evaluate_goal_status(3, 1800.0, 2000.0),
+            GoalStatus::OnTarget
+        );
+        assert_eq!(
+            evaluate_goal_status(3, 2000.0, 2000.0),
+            GoalStatus::OnTarget
+        );
+        assert_eq!(
+            evaluate_goal_status(4, 2200.0, 2000.0),
+            GoalStatus::OnTarget
+        );
+        assert_eq!(evaluate_goal_status(4, 2201.0, 2000.0), GoalStatus::Over);
+    }
+
+    #[test]
+    fn tdee_male_maintain_mifflin_st_jeor() {
+        let input = TdeeInput {
+            gender: Gender::Male,
+            age: 30,
+            weight_kg: 70.0,
+            height_cm: 175.0,
+            activity: ActivityLevel::Moderate,
+            fitness_goal: FitnessGoal::Maintain,
+        };
+        let res = calculate_tdee(&input).expect("valid input");
+        // BMR = 700 + 1093.75 - 150 + 5 = 1648.75 -> 1649
+        assert_eq!(res.bmr, 1649.0);
+        // TDEE = 1648.75 * 1.55 = 2555.5625 -> 2556
+        assert_eq!(res.tdee, 2556.0);
+        assert_eq!(res.recommended_goal.calories, 2556.0);
+        assert_eq!(res.recommended_goal.carbs_g, 288.0);
+        assert_eq!(res.recommended_goal.protein_g, 160.0);
+        assert_eq!(res.recommended_goal.fat_g, 85.0);
+    }
+
+    #[test]
+    fn tdee_female_lose_respects_floor() {
+        let input = TdeeInput {
+            gender: Gender::Female,
+            age: 35,
+            weight_kg: 45.0,
+            height_cm: 150.0,
+            activity: ActivityLevel::Sedentary,
+            fitness_goal: FitnessGoal::Lose,
+        };
+        let res = calculate_tdee(&input).expect("valid input");
+        // BMR = 450 + 937.5 - 175 - 161 = 1051.5 -> 1052
+        // TDEE = 1051.5 * 1.2 = 1261.8 -> 1262; 1261.8 - 450 = 811.8 -> floored at 1200
+        assert_eq!(res.bmr, 1052.0);
+        assert_eq!(res.tdee, 1262.0);
+        assert_eq!(res.recommended_goal.calories, 1200.0);
+        assert_eq!(res.recommended_goal.carbs_g, 105.0);
+        assert_eq!(res.recommended_goal.protein_g, 105.0);
+        assert_eq!(res.recommended_goal.fat_g, 40.0);
+    }
+
+    #[test]
+    fn tdee_gain_adds_surplus() {
+        let input = TdeeInput {
+            gender: Gender::Male,
+            age: 25,
+            weight_kg: 65.0,
+            height_cm: 170.0,
+            activity: ActivityLevel::Active,
+            fitness_goal: FitnessGoal::Gain,
+        };
+        let res = calculate_tdee(&input).expect("valid input");
+        assert_eq!(res.recommended_goal.calories, res.tdee + 300.0);
+    }
+
+    #[test]
+    fn tdee_validation_rejects_out_of_range() {
+        let base = TdeeInput {
+            gender: Gender::Male,
+            age: 25,
+            weight_kg: 70.0,
+            height_cm: 175.0,
+            activity: ActivityLevel::Light,
+            fitness_goal: FitnessGoal::Maintain,
+        };
+
+        assert!(calculate_tdee(&TdeeInput { age: 9, ..base.clone() }).is_err());
+        assert!(calculate_tdee(&TdeeInput { age: 121, ..base.clone() }).is_err());
+        assert!(calculate_tdee(&TdeeInput {
+            weight_kg: 19.5,
+            ..base.clone()
+        })
+        .is_err());
+        assert!(calculate_tdee(&TdeeInput {
+            height_cm: 251.0,
+            ..base
+        })
+        .is_err());
+    }
+}
