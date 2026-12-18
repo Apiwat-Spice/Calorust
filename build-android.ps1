@@ -26,7 +26,7 @@ $buildTools = Get-ChildItem "$env:ANDROID_HOME\build-tools" -Directory | Sort-Ob
 $ksPath = "D:\DevCache\Android\calorirust-release.jks"
 $unsignedApk = "src-tauri\gen\android\app\build\outputs\apk\universal\release\app-universal-release-unsigned.apk"
 $alignedApk = "D:\DevCache\Android\app-aligned.apk"
-$signedApk = "CaloriRust-v0.1.0-android-arm64.apk"
+$signedApk = "CaloriRust-v0.2.0-android-arm64.apk"
 
 & "$($buildTools.FullName)\zipalign.exe" -f -p 4 $unsignedApk $alignedApk
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

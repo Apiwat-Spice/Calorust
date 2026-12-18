@@ -34,6 +34,7 @@ import {
   checkGeminiQuota,
   formatError,
   getGoal,
+  getSettings,
   openExternalUrl,
   saveSettings,
   testGeminiConnection,
@@ -320,25 +321,23 @@ export function SettingsView({
   async function handleCheckUpdate(saveTokenFirst = false) {
     setUpdateState({ kind: "checking" });
     const trimmedToken = githubTokenInput.trim();
+    const tokenOverride =
+      saveTokenFirst && trimmedToken.length > 0
+        ? trimmedToken
+        : trimmedToken.length > 0
+          ? trimmedToken
+          : null;
     try {
-      if (saveTokenFirst && trimmedToken.length > 0) {
+      const info = await checkAppUpdate(tokenOverride);
+      if (tokenOverride) {
+        setGithubTokenInput("");
         try {
-          const updated = await saveSettings({
-            geminiApiKey: null,
-            geminiModel: null,
-            theme: null,
-            language: null,
-            githubToken: trimmedToken,
-          });
+          const updated = await getSettings();
           onSettingsUpdated(updated);
-          setGithubTokenInput("");
         } catch {
-          // Proceed with override token check even if settings save fails
+          // Ignore refresh error; update check already succeeded
         }
       }
-      const info = await checkAppUpdate(
-        trimmedToken.length > 0 ? trimmedToken : null,
-      );
       setUpdateState({ kind: "loaded", info });
     } catch (err: unknown) {
       setUpdateState({
