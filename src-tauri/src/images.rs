@@ -55,7 +55,7 @@ pub fn compress_to_jpeg(raw_base64: &str, max_dim: u32, quality: u8) -> Result<V
     Ok(output)
 }
 
-fn validate_safe_filename(filename: &str) -> Result<(), AppError> {
+pub fn validate_safe_filename(filename: &str) -> Result<(), AppError> {
     if filename.is_empty()
         || filename.contains('/')
         || filename.contains('\\')

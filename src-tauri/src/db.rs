@@ -27,6 +27,16 @@ pub struct Database {
     conn: Mutex<Connection>,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct AiUsageSummary {
+    pub today_requests: u64,
+    pub today_prompt_tokens: u64,
+    pub today_output_tokens: u64,
+    pub today_total_tokens: u64,
+    pub total_requests: u64,
+    pub total_tokens: u64,
+}
+
 impl Database {
     pub fn open(path: &Path) -> Result<Self, AppError> {
         if let Some(parent) = path.parent() {
@@ -102,7 +112,17 @@ impl Database {
                  created_at TEXT NOT NULL,
                  updated_at TEXT NOT NULL
              );
-             CREATE INDEX IF NOT EXISTS idx_food_presets_category ON food_presets(category_id);",
+             CREATE INDEX IF NOT EXISTS idx_food_presets_category ON food_presets(category_id);
+             CREATE TABLE IF NOT EXISTS ai_usage_logs (
+                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 date TEXT NOT NULL,
+                 model TEXT NOT NULL,
+                 prompt_tokens INTEGER NOT NULL DEFAULT 0,
+                 output_tokens INTEGER NOT NULL DEFAULT 0,
+                 total_tokens INTEGER NOT NULL DEFAULT 0,
+                 created_at TEXT NOT NULL
+             );
+             CREATE INDEX IF NOT EXISTS idx_ai_usage_logs_date ON ai_usage_logs(date);",
         )?;
 
         let seeded: Option<String> = conn
@@ -537,7 +557,11 @@ impl Database {
         query_food_preset_by_id(&conn, id)
     }
 
-    pub fn save_food_preset(&self, input: &SaveFoodPresetInput) -> Result<FoodPreset, AppError> {
+    pub fn save_food_preset(
+        &self,
+        input: &SaveFoodPresetInput,
+        image_path: Option<String>,
+    ) -> Result<FoodPreset, AppError> {
         let trimmed_name = input.name.trim();
         if trimmed_name.is_empty() {
             return Err(AppError::Validation("กรุณาระบุชื่ออาหาร".to_string()));
@@ -554,8 +578,9 @@ impl Database {
             let updated = conn.execute(
                 "UPDATE food_presets
                  SET category_id = ?1, name = ?2, icon = ?3, calories = ?4,
-                     carbs_g = ?5, protein_g = ?6, fat_g = ?7, note = ?8, updated_at = ?9
-                 WHERE id = ?10",
+                     carbs_g = ?5, protein_g = ?6, fat_g = ?7, note = ?8,
+                     image_path = ?9, updated_at = ?10
+                 WHERE id = ?11",
                 params![
                     input.category_id,
                     trimmed_name,
@@ -565,6 +590,7 @@ impl Database {
                     input.protein_g,
                     input.fat_g,
                     input.note.trim(),
+                    image_path,
                     now,
                     id,
                 ],
@@ -579,7 +605,7 @@ impl Database {
                 "INSERT INTO food_presets
                  (category_id, name, icon, calories, carbs_g, protein_g, fat_g,
                   note, image_path, usage_count, created_at, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, NULL, 0, ?9, ?9)",
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 0, ?10, ?10)",
                 params![
                     input.category_id,
                     trimmed_name,
@@ -589,6 +615,7 @@ impl Database {
                     input.protein_g,
                     input.fat_g,
                     input.note.trim(),
+                    image_path,
                     now,
                 ],
             )?;
@@ -726,6 +753,64 @@ impl Database {
             |row| row.get(0),
         )?;
         Ok(referenced != 0)
+    }
+
+    pub fn record_ai_usage(
+        &self,
+        date: &str,
+        model: &str,
+        prompt_tokens: u64,
+        output_tokens: u64,
+        total_tokens: u64,
+    ) -> Result<(), AppError> {
+        parse_iso_date(date)?;
+        let now = Utc::now().to_rfc3339();
+        let prompt = i64::try_from(prompt_tokens).unwrap_or(i64::MAX);
+        let output = i64::try_from(output_tokens).unwrap_or(i64::MAX);
+        let total = i64::try_from(total_tokens).unwrap_or(i64::MAX);
+        let conn = self.lock_conn()?;
+        conn.execute(
+            "INSERT INTO ai_usage_logs (date, model, prompt_tokens, output_tokens, total_tokens, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![date, model.trim(), prompt, output, total, now],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_ai_usage_summary(&self, today_date: &str) -> Result<AiUsageSummary, AppError> {
+        parse_iso_date(today_date)?;
+        let conn = self.lock_conn()?;
+        let (today_requests, today_prompt_tokens, today_output_tokens, today_total_tokens): (
+            i64,
+            i64,
+            i64,
+            i64,
+        ) = conn.query_row(
+            "SELECT COUNT(*),
+                    COALESCE(SUM(prompt_tokens), 0),
+                    COALESCE(SUM(output_tokens), 0),
+                    COALESCE(SUM(total_tokens), 0)
+             FROM ai_usage_logs
+             WHERE date = ?1",
+            params![today_date],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )?;
+
+        let (total_requests, total_tokens): (i64, i64) = conn.query_row(
+            "SELECT COUNT(*), COALESCE(SUM(total_tokens), 0)
+             FROM ai_usage_logs",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+
+        Ok(AiUsageSummary {
+            today_requests: today_requests.max(0) as u64,
+            today_prompt_tokens: today_prompt_tokens.max(0) as u64,
+            today_output_tokens: today_output_tokens.max(0) as u64,
+            today_total_tokens: today_total_tokens.max(0) as u64,
+            total_requests: total_requests.max(0) as u64,
+            total_tokens: total_tokens.max(0) as u64,
+        })
     }
 }
 
@@ -892,6 +977,7 @@ mod tests {
             note: "ไม่ใส่ผงชูรส".to_string(),
             image_base64: None,
             keep_existing_image: None,
+            existing_image_path: None,
             preset_category_id: None,
             preset_icon: None,
         }
@@ -1036,17 +1122,22 @@ mod tests {
         assert_eq!(updated.icon, "dumbbell");
 
         let preset = db
-            .save_food_preset(&SaveFoodPresetInput {
-                id: None,
-                category_id: Some(created.id),
-                name: "เวย์โปรตีน".to_string(),
-                icon: "cup-soda".to_string(),
-                calories: 120.0,
-                carbs_g: 3.0,
-                protein_g: 24.0,
-                fat_g: 1.5,
-                note: "1 สกู๊ป".to_string(),
-            })
+            .save_food_preset(
+                &SaveFoodPresetInput {
+                    id: None,
+                    category_id: Some(created.id),
+                    name: "เวย์โปรตีน".to_string(),
+                    icon: "cup-soda".to_string(),
+                    calories: 120.0,
+                    carbs_g: 3.0,
+                    protein_g: 24.0,
+                    fat_g: 1.5,
+                    note: "1 สกู๊ป".to_string(),
+                    image_base64: None,
+                    keep_existing_image: None,
+                },
+                None,
+            )
             .expect("create preset");
         assert_eq!(preset.category_id, Some(created.id));
 
@@ -1071,46 +1162,61 @@ mod tests {
         let drink_id = categories[4].id;
 
         let p1 = db
-            .save_food_preset(&SaveFoodPresetInput {
-                id: None,
-                category_id: Some(main_id),
-                name: "ข้าวมันไก่".to_string(),
-                icon: "".to_string(),
-                calories: 590.0,
-                carbs_g: 70.0,
-                protein_g: 24.0,
-                fat_g: 22.0,
-                note: "ไม่เอาหนัง".to_string(),
-            })
+            .save_food_preset(
+                &SaveFoodPresetInput {
+                    id: None,
+                    category_id: Some(main_id),
+                    name: "ข้าวมันไก่".to_string(),
+                    icon: "".to_string(),
+                    calories: 590.0,
+                    carbs_g: 70.0,
+                    protein_g: 24.0,
+                    fat_g: 22.0,
+                    note: "ไม่เอาหนัง".to_string(),
+                    image_base64: None,
+                    keep_existing_image: None,
+                },
+                None,
+            )
             .expect("insert p1");
         assert_eq!(p1.icon, "utensils");
 
         let p2 = db
-            .save_food_preset(&SaveFoodPresetInput {
-                id: None,
-                category_id: Some(drink_id),
-                name: "Americano".to_string(),
-                icon: "coffee".to_string(),
-                calories: 15.0,
-                carbs_g: 2.0,
-                protein_g: 0.0,
-                fat_g: 0.0,
-                note: "ไม่หวาน 100%".to_string(),
-            })
+            .save_food_preset(
+                &SaveFoodPresetInput {
+                    id: None,
+                    category_id: Some(drink_id),
+                    name: "Americano".to_string(),
+                    icon: "coffee".to_string(),
+                    calories: 15.0,
+                    carbs_g: 2.0,
+                    protein_g: 0.0,
+                    fat_g: 0.0,
+                    note: "ไม่หวาน 100%".to_string(),
+                    image_base64: None,
+                    keep_existing_image: None,
+                },
+                None,
+            )
             .expect("insert p2");
 
         let p3 = db
-            .save_food_preset(&SaveFoodPresetInput {
-                id: None,
-                category_id: None,
-                name: "ผลไม้รวม".to_string(),
-                icon: "apple".to_string(),
-                calories: 110.0,
-                carbs_g: 26.0,
-                protein_g: 1.5,
-                fat_g: 0.5,
-                note: "จานเล็ก".to_string(),
-            })
+            .save_food_preset(
+                &SaveFoodPresetInput {
+                    id: None,
+                    category_id: None,
+                    name: "ผลไม้รวม".to_string(),
+                    icon: "apple".to_string(),
+                    calories: 110.0,
+                    carbs_g: 26.0,
+                    protein_g: 1.5,
+                    fat_g: 0.5,
+                    note: "จานเล็ก".to_string(),
+                    image_base64: None,
+                    keep_existing_image: None,
+                },
+                None,
+            )
             .expect("insert p3");
 
         db.increment_preset_usage(p2.id).expect("inc p2 #1");
@@ -1137,17 +1243,22 @@ mod tests {
         assert_eq!(by_note[0].id, p2.id);
 
         let edited = db
-            .save_food_preset(&SaveFoodPresetInput {
-                id: Some(p1.id),
-                category_id: Some(main_id),
-                name: "ข้าวมันไก่ต้ม".to_string(),
-                icon: "utensils".to_string(),
-                calories: 560.0,
-                carbs_g: 68.0,
-                protein_g: 25.0,
-                fat_g: 20.0,
-                note: "อกไก่".to_string(),
-            })
+            .save_food_preset(
+                &SaveFoodPresetInput {
+                    id: Some(p1.id),
+                    category_id: Some(main_id),
+                    name: "ข้าวมันไก่ต้ม".to_string(),
+                    icon: "utensils".to_string(),
+                    calories: 560.0,
+                    carbs_g: 68.0,
+                    protein_g: 25.0,
+                    fat_g: 20.0,
+                    note: "อกไก่".to_string(),
+                    image_base64: None,
+                    keep_existing_image: None,
+                },
+                None,
+            )
             .expect("edit p1");
         assert_eq!(edited.name, "ข้าวมันไก่ต้ม");
         assert_eq!(edited.usage_count, 1);
@@ -1214,5 +1325,66 @@ mod tests {
         assert_eq!(preset.category_id, None);
         assert_eq!(preset.icon, "salad");
         assert_eq!(preset.usage_count, 1);
+    }
+
+    #[test]
+    fn save_food_preset_persists_and_updates_image_path() {
+        let db = Database::open_in_memory().expect("in-memory db");
+        let base_input = SaveFoodPresetInput {
+            id: None,
+            category_id: None,
+            name: "ข้าวผัดปู".to_string(),
+            icon: "utensils".to_string(),
+            calories: 520.0,
+            carbs_g: 64.0,
+            protein_g: 20.0,
+            fat_g: 18.0,
+            note: "จานกลาง".to_string(),
+            image_base64: None,
+            keep_existing_image: None,
+        };
+
+        let created = db
+            .save_food_preset(&base_input, Some("preset1.jpg".to_string()))
+            .expect("create preset with image");
+        assert_eq!(created.image_path.as_deref(), Some("preset1.jpg"));
+        assert!(db.is_image_referenced("preset1.jpg").expect("ref preset1"));
+
+        let mut edit_input = base_input.clone();
+        edit_input.id = Some(created.id);
+        let replaced = db
+            .save_food_preset(&edit_input, Some("preset2.jpg".to_string()))
+            .expect("replace preset image");
+        assert_eq!(replaced.image_path.as_deref(), Some("preset2.jpg"));
+        assert!(!db.is_image_referenced("preset1.jpg").expect("unref preset1"));
+        assert!(db.is_image_referenced("preset2.jpg").expect("ref preset2"));
+
+        let cleared = db
+            .save_food_preset(&edit_input, None)
+            .expect("clear preset image");
+        assert_eq!(cleared.image_path, None);
+        assert!(!db.is_image_referenced("preset2.jpg").expect("unref preset2"));
+    }
+
+    #[test]
+    fn ai_usage_logs_records_and_summarizes_today_and_total() {
+        let db = Database::open_in_memory().expect("in-memory db");
+        let empty = db.get_ai_usage_summary("2025-06-01").expect("empty summary");
+        assert_eq!(empty, AiUsageSummary::default());
+
+        db.record_ai_usage("2025-05-31", "gemini-3.5-flash-lite", 100, 50, 150)
+            .expect("record yesterday");
+        db.record_ai_usage("2025-06-01", "gemini-3.5-flash-lite", 300, 120, 420)
+            .expect("record today #1");
+        db.record_ai_usage("2025-06-01", "gemini-3.5-flash-lite", 200, 80, 280)
+            .expect("record today #2");
+
+        let summary = db.get_ai_usage_summary("2025-06-01").expect("summary");
+        assert_eq!(summary.today_requests, 2);
+        assert_eq!(summary.today_prompt_tokens, 500);
+        assert_eq!(summary.today_output_tokens, 200);
+        assert_eq!(summary.today_total_tokens, 700);
+        assert_eq!(summary.total_requests, 3);
+        assert_eq!(summary.total_tokens, 850);
     }
 }

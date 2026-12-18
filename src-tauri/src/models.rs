@@ -86,6 +86,8 @@ pub struct SaveFoodLogInput {
     pub image_base64: Option<String>,
     pub keep_existing_image: Option<bool>,
     #[serde(default)]
+    pub existing_image_path: Option<String>,
+    #[serde(default)]
     pub preset_category_id: Option<i64>,
     #[serde(default)]
     pub preset_icon: Option<String>,
@@ -141,6 +143,10 @@ pub struct SaveFoodPresetInput {
     pub fat_g: f64,
     #[serde(default)]
     pub note: String,
+    #[serde(default)]
+    pub image_base64: Option<String>,
+    #[serde(default)]
+    pub keep_existing_image: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -194,6 +200,23 @@ pub struct GeminiAnalysisResult {
     pub serving_description: String,
     pub confidence: String,
     pub notes: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GeminiQuotaInfo {
+    pub model: String,
+    pub model_display_name: String,
+    pub input_token_limit: u64,
+    pub output_token_limit: u64,
+    pub today_requests: u64,
+    pub today_prompt_tokens: u64,
+    pub today_output_tokens: u64,
+    pub today_total_tokens: u64,
+    pub total_requests: u64,
+    pub total_tokens: u64,
+    pub server_remaining_supported: bool,
+    pub usage_dashboard_url: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

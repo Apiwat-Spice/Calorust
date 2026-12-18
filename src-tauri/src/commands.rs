@@ -6,12 +6,14 @@ use crate::gemini;
 use crate::images;
 use crate::models::{
     AppError, AppSettings, DailyGoal, DayDetail, DaySummary, FoodLog, FoodPreset,
-    GeminiAnalysisResult, MealType, PresetCategory, SaveFoodLogInput, SaveFoodPresetInput,
-    SavePresetCategoryInput, TdeeInput, TdeeResult,
+    GeminiAnalysisResult, GeminiQuotaInfo, MealType, PresetCategory, SaveFoodLogInput,
+    SaveFoodPresetInput, SavePresetCategoryInput, TdeeInput, TdeeResult,
 };
 use crate::nutrition;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tauri::State;
+
+const GEMINI_USAGE_DASHBOARD_URL: &str = "https://aistudio.google.com/usage";
 
 pub struct AppState {
     pub db: Database,
@@ -88,6 +90,110 @@ fn resolve_language(db: &Database) -> Result<String, AppError> {
         .unwrap_or_else(|| DEFAULT_LANGUAGE.to_string()))
 }
 
+fn resolve_key_and_model(
+    db: &Database,
+    api_key_override: Option<&str>,
+    model_override: Option<&str>,
+) -> Result<(String, String), AppError> {
+    let api_key = match api_key_override.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(override_key) => override_key.to_string(),
+        None => resolve_api_key(db)?.0.ok_or(AppError::MissingApiKey)?,
+    };
+    let model = match model_override.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(override_model) => override_model.to_string(),
+        None => resolve_model(db)?,
+    };
+    Ok((api_key, model))
+}
+
+fn local_today_iso() -> String {
+    chrono::Local::now().format("%Y-%m-%d").to_string()
+}
+
+fn record_gemini_usage(db: &Database, model: &str, usage: Option<gemini::GeminiTokenUsage>) {
+    if let Some(u) = usage {
+        if u.total_token_count > 0 || u.prompt_token_count > 0 || u.candidates_token_count > 0 {
+            let total = if u.total_token_count > 0 {
+                u.total_token_count
+            } else {
+                u.prompt_token_count.saturating_add(u.candidates_token_count)
+            };
+            let _ = db.record_ai_usage(
+                &local_today_iso(),
+                model,
+                u.prompt_token_count,
+                u.candidates_token_count,
+                total,
+            );
+        }
+    }
+}
+
+struct ResolvedImageChange {
+    next_image_path: Option<String>,
+    image_to_delete_after_save: Option<String>,
+    newly_created_image: Option<String>,
+}
+
+fn resolve_image_change(
+    images_dir: &Path,
+    existing_image: Option<String>,
+    image_base64: Option<&str>,
+    keep_existing_image: Option<bool>,
+    reusable_image_path: Option<&str>,
+) -> Result<ResolvedImageChange, AppError> {
+    let new_image_raw = image_base64.map(str::trim).filter(|s| !s.is_empty());
+
+    if let Some(raw) = new_image_raw {
+        let saved_name = images::save_food_image(images_dir, raw)?;
+        return Ok(ResolvedImageChange {
+            next_image_path: Some(saved_name.clone()),
+            image_to_delete_after_save: existing_image,
+            newly_created_image: Some(saved_name),
+        });
+    }
+
+    if keep_existing_image.unwrap_or(true) {
+        if let Some(current) = existing_image {
+            return Ok(ResolvedImageChange {
+                next_image_path: Some(current),
+                image_to_delete_after_save: None,
+                newly_created_image: None,
+            });
+        }
+
+        let reused = match reusable_image_path.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(path) => {
+                images::validate_safe_filename(path)?;
+                if images_dir.join(path).exists() {
+                    Some(path.to_string())
+                } else {
+                    None
+                }
+            }
+            None => None,
+        };
+
+        return Ok(ResolvedImageChange {
+            next_image_path: reused,
+            image_to_delete_after_save: None,
+            newly_created_image: None,
+        });
+    }
+
+    Ok(ResolvedImageChange {
+        next_image_path: None,
+        image_to_delete_after_save: existing_image,
+        newly_created_image: None,
+    })
+}
+
+fn delete_image_if_unreferenced(db: &Database, images_dir: &Path, image_path: &str) {
+    if !db.is_image_referenced(image_path).unwrap_or(true) {
+        images::delete_food_image(images_dir, image_path);
+    }
+}
+
 fn build_app_settings(db: &Database) -> Result<AppSettings, AppError> {
     let (key, source) = resolve_api_key(db)?;
     let (has_api_key, masked) = match key {
@@ -148,42 +254,34 @@ pub fn save_food_log(
         None
     };
 
-    let has_new_image = input
-        .image_base64
-        .as_deref()
-        .map(|s| !s.trim().is_empty())
-        .unwrap_or(false);
-
-    let (next_image_path, image_to_delete_after_save, newly_created_image) = if has_new_image {
-        let raw = input.image_base64.as_deref().unwrap_or_default();
-        let saved_name = images::save_food_image(&state.images_dir, raw)?;
-        (
-            Some(saved_name.clone()),
-            existing_image,
-            Some(saved_name),
-        )
-    } else if input.keep_existing_image.unwrap_or(true) {
-        (existing_image, None, None)
+    let reusable_image = if input.id.is_none() {
+        input.existing_image_path.as_deref()
     } else {
-        (None, existing_image, None)
+        None
     };
 
-    match state.db.save_food_log(&input, next_image_path) {
+    let change = resolve_image_change(
+        &state.images_dir,
+        existing_image,
+        input.image_base64.as_deref(),
+        input.keep_existing_image,
+        reusable_image,
+    )?;
+
+    match state.db.save_food_log(&input, change.next_image_path) {
         Ok(log) => {
             state.db.upsert_preset_from_food_log(
                 &log,
                 input.preset_category_id,
                 input.preset_icon.as_deref(),
             )?;
-            if let Some(old_file) = image_to_delete_after_save {
-                if !state.db.is_image_referenced(&old_file).unwrap_or(true) {
-                    images::delete_food_image(&state.images_dir, &old_file);
-                }
+            if let Some(old_file) = change.image_to_delete_after_save {
+                delete_image_if_unreferenced(&state.db, &state.images_dir, &old_file);
             }
             Ok(log)
         }
         Err(err) => {
-            if let Some(orphan) = newly_created_image {
+            if let Some(orphan) = change.newly_created_image {
                 images::delete_food_image(&state.images_dir, &orphan);
             }
             Err(err)
@@ -194,9 +292,7 @@ pub fn save_food_log(
 #[tauri::command]
 pub fn delete_food_log(state: State<'_, AppState>, id: i64) -> Result<(), AppError> {
     if let Some(old_image) = state.db.delete_food_log(id)? {
-        if !state.db.is_image_referenced(&old_image).unwrap_or(true) {
-            images::delete_food_image(&state.images_dir, &old_image);
-        }
+        delete_image_if_unreferenced(&state.db, &state.images_dir, &old_image);
     }
     Ok(())
 }
@@ -219,7 +315,11 @@ pub async fn analyze_food_photo(
     let api_key = api_key.ok_or(AppError::MissingApiKey)?;
     let model = resolve_model(&state.db)?;
     let language = resolve_language(&state.db)?;
-    gemini::analyze_food_photo(&api_key, &model, &image_base64, note.as_deref(), &language).await
+    let (result, usage) =
+        gemini::analyze_food_photo(&api_key, &model, &image_base64, note.as_deref(), &language)
+            .await?;
+    record_gemini_usage(&state.db, &model, usage);
+    Ok(result)
 }
 
 #[tauri::command]
@@ -232,7 +332,11 @@ pub async fn estimate_food_text(
     let api_key = api_key.ok_or(AppError::MissingApiKey)?;
     let model = resolve_model(&state.db)?;
     let language = resolve_language(&state.db)?;
-    gemini::estimate_food_text(&api_key, &model, &food_name, note.as_deref(), &language).await
+    let (result, usage) =
+        gemini::estimate_food_text(&api_key, &model, &food_name, note.as_deref(), &language)
+            .await?;
+    record_gemini_usage(&state.db, &model, usage);
+    Ok(result)
 }
 
 #[tauri::command]
@@ -267,15 +371,43 @@ pub fn save_food_preset(
     state: State<'_, AppState>,
     input: SaveFoodPresetInput,
 ) -> Result<FoodPreset, AppError> {
-    state.db.save_food_preset(&input)
+    let existing_image = if let Some(id) = input.id {
+        state
+            .db
+            .get_food_preset(id)?
+            .and_then(|existing| existing.image_path)
+    } else {
+        None
+    };
+
+    let change = resolve_image_change(
+        &state.images_dir,
+        existing_image,
+        input.image_base64.as_deref(),
+        input.keep_existing_image,
+        None,
+    )?;
+
+    match state.db.save_food_preset(&input, change.next_image_path) {
+        Ok(preset) => {
+            if let Some(old_file) = change.image_to_delete_after_save {
+                delete_image_if_unreferenced(&state.db, &state.images_dir, &old_file);
+            }
+            Ok(preset)
+        }
+        Err(err) => {
+            if let Some(orphan) = change.newly_created_image {
+                images::delete_food_image(&state.images_dir, &orphan);
+            }
+            Err(err)
+        }
+    }
 }
 
 #[tauri::command]
 pub fn delete_food_preset(state: State<'_, AppState>, id: i64) -> Result<(), AppError> {
     if let Some(old_image) = state.db.delete_food_preset(id)? {
-        if !state.db.is_image_referenced(&old_image).unwrap_or(true) {
-            images::delete_food_image(&state.images_dir, &old_image);
-        }
+        delete_image_if_unreferenced(&state.db, &state.images_dir, &old_image);
     }
     Ok(())
 }
@@ -304,6 +436,7 @@ pub fn quick_log_preset(
         note: preset.note,
         image_base64: None,
         keep_existing_image: None,
+        existing_image_path: None,
         preset_category_id: preset.category_id,
         preset_icon: Some(preset.icon),
     };
@@ -386,23 +519,44 @@ pub async fn test_gemini_connection(
     api_key_override: Option<String>,
     model_override: Option<String>,
 ) -> Result<String, AppError> {
-    let api_key = match api_key_override
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        Some(override_key) => override_key.to_string(),
-        None => resolve_api_key(&state.db)?.0.ok_or(AppError::MissingApiKey)?,
-    };
-    let model = match model_override
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        Some(override_model) => override_model.to_string(),
-        None => resolve_model(&state.db)?,
-    };
-    gemini::test_connection(&api_key, &model).await
+    let (api_key, model) = resolve_key_and_model(
+        &state.db,
+        api_key_override.as_deref(),
+        model_override.as_deref(),
+    )?;
+    let (message, usage) = gemini::test_connection(&api_key, &model).await?;
+    record_gemini_usage(&state.db, &model, usage);
+    Ok(message)
+}
+
+#[tauri::command]
+pub async fn check_gemini_quota(
+    state: State<'_, AppState>,
+    api_key_override: Option<String>,
+    model_override: Option<String>,
+) -> Result<GeminiQuotaInfo, AppError> {
+    let (api_key, model) = resolve_key_and_model(
+        &state.db,
+        api_key_override.as_deref(),
+        model_override.as_deref(),
+    )?;
+    let model_info = gemini::get_model_info(&api_key, &model).await?;
+    let usage = state.db.get_ai_usage_summary(&local_today_iso())?;
+
+    Ok(GeminiQuotaInfo {
+        model,
+        model_display_name: model_info.display_name,
+        input_token_limit: model_info.input_token_limit,
+        output_token_limit: model_info.output_token_limit,
+        today_requests: usage.today_requests,
+        today_prompt_tokens: usage.today_prompt_tokens,
+        today_output_tokens: usage.today_output_tokens,
+        today_total_tokens: usage.today_total_tokens,
+        total_requests: usage.total_requests,
+        total_tokens: usage.total_tokens,
+        server_remaining_supported: false,
+        usage_dashboard_url: GEMINI_USAGE_DASHBOARD_URL.to_string(),
+    })
 }
 
 #[cfg(test)]
@@ -440,5 +594,52 @@ mod tests {
         let updated = build_app_settings(&db).expect("updated");
         assert_eq!(updated.theme, "latte");
         assert_eq!(updated.language, "en");
+    }
+
+    #[test]
+    fn resolve_image_change_handles_reuse_removal_and_traversal_guard() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(dir.path().join("preset.jpg"), b"fake-jpeg").expect("seed file");
+
+        let reused = resolve_image_change(dir.path(), None, None, Some(true), Some(" preset.jpg "))
+            .expect("reuse existing");
+        assert_eq!(reused.next_image_path.as_deref(), Some("preset.jpg"));
+        assert_eq!(reused.image_to_delete_after_save, None);
+        assert_eq!(reused.newly_created_image, None);
+
+        let missing = resolve_image_change(dir.path(), None, None, None, Some("missing.jpg"))
+            .expect("missing reuse returns none");
+        assert_eq!(missing.next_image_path, None);
+
+        let dropped = resolve_image_change(dir.path(), None, None, Some(false), Some("preset.jpg"))
+            .expect("drop reuse");
+        assert_eq!(dropped.next_image_path, None);
+
+        let kept = resolve_image_change(
+            dir.path(),
+            Some("existing.jpg".to_string()),
+            None,
+            Some(true),
+            Some("preset.jpg"),
+        )
+        .expect("keep existing");
+        assert_eq!(kept.next_image_path.as_deref(), Some("existing.jpg"));
+
+        let removed = resolve_image_change(
+            dir.path(),
+            Some("existing.jpg".to_string()),
+            None,
+            Some(false),
+            None,
+        )
+        .expect("remove existing");
+        assert_eq!(removed.next_image_path, None);
+        assert_eq!(
+            removed.image_to_delete_after_save.as_deref(),
+            Some("existing.jpg")
+        );
+
+        let invalid = resolve_image_change(dir.path(), None, None, Some(true), Some("../evil.jpg"));
+        assert!(matches!(invalid, Err(AppError::Validation(_))));
     }
 }

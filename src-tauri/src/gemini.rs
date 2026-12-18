@@ -152,9 +152,37 @@ fn map_http_error(status: StatusCode, model: &str, body: &str) -> AppError {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GeminiTokenUsage {
+    #[serde(default)]
+    pub prompt_token_count: u64,
+    #[serde(default)]
+    pub candidates_token_count: u64,
+    #[serde(default)]
+    pub total_token_count: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GeminiModelInfo {
+    pub display_name: String,
+    pub input_token_limit: u64,
+    pub output_token_limit: u64,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GeminiModelApiResponse {
+    display_name: Option<String>,
+    input_token_limit: Option<u64>,
+    output_token_limit: Option<u64>,
+}
+
 #[derive(Debug, Deserialize)]
 struct GeminiApiResponse {
     candidates: Option<Vec<GeminiCandidate>>,
+    #[serde(rename = "usageMetadata")]
+    usage_metadata: Option<GeminiTokenUsage>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -204,9 +232,37 @@ fn normalize_confidence(raw: &str) -> String {
     }
 }
 
-pub fn parse_gemini_response(body: &str) -> Result<GeminiAnalysisResult, AppError> {
+pub fn parse_usage_metadata(body: &str) -> Option<GeminiTokenUsage> {
+    let envelope: GeminiApiResponse = serde_json::from_str(body).ok()?;
+    envelope.usage_metadata
+}
+
+pub fn parse_model_info(body: &str, fallback_model: &str) -> Result<GeminiModelInfo, AppError> {
+    let parsed: GeminiModelApiResponse = serde_json::from_str(body)
+        .map_err(|e| AppError::GeminiParse(format!("โครงสร้างข้อมูลโมเดลไม่ถูกต้อง: {e}")))?;
+
+    let display_name = parsed
+        .display_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(fallback_model)
+        .to_string();
+
+    Ok(GeminiModelInfo {
+        display_name,
+        input_token_limit: parsed.input_token_limit.unwrap_or(0),
+        output_token_limit: parsed.output_token_limit.unwrap_or(0),
+    })
+}
+
+pub fn parse_gemini_response_with_usage(
+    body: &str,
+) -> Result<(GeminiAnalysisResult, Option<GeminiTokenUsage>), AppError> {
     let envelope: GeminiApiResponse = serde_json::from_str(body)
         .map_err(|e| AppError::GeminiParse(format!("โครงสร้างตอบกลับไม่ถูกต้อง: {e}")))?;
+
+    let usage = envelope.usage_metadata;
 
     let text = envelope
         .candidates
@@ -238,14 +294,19 @@ pub fn parse_gemini_response(body: &str) -> Result<GeminiAnalysisResult, AppErro
     parsed.confidence = normalize_confidence(&parsed.confidence);
     parsed.notes = parsed.notes.trim().to_string();
 
-    Ok(parsed)
+    Ok((parsed, usage))
+}
+
+#[allow(dead_code)]
+pub fn parse_gemini_response(body: &str) -> Result<GeminiAnalysisResult, AppError> {
+    parse_gemini_response_with_usage(body).map(|(result, _)| result)
 }
 
 async fn send_nutrition_request(
     api_key: &str,
     model: &str,
     parts: Value,
-) -> Result<GeminiAnalysisResult, AppError> {
+) -> Result<(GeminiAnalysisResult, Option<GeminiTokenUsage>), AppError> {
     let url = format!("{GEMINI_API_BASE}/{model}:generateContent");
     let payload = json!({
         "contents": [{
@@ -289,7 +350,7 @@ async fn send_nutrition_request(
             .map_err(|e| AppError::GeminiApi(e.to_string()))?;
 
         if last_status.is_success() {
-            return parse_gemini_response(&last_body);
+            return parse_gemini_response_with_usage(&last_body);
         }
 
         if last_status == StatusCode::SERVICE_UNAVAILABLE && attempt == 0 {
@@ -312,7 +373,7 @@ pub async fn analyze_food_photo(
     image_base64: &str,
     note: Option<&str>,
     language: &str,
-) -> Result<GeminiAnalysisResult, AppError> {
+) -> Result<(GeminiAnalysisResult, Option<GeminiTokenUsage>), AppError> {
     if api_key.trim().is_empty() {
         return Err(AppError::MissingApiKey);
     }
@@ -339,7 +400,7 @@ pub async fn estimate_food_text(
     food_name: &str,
     note: Option<&str>,
     language: &str,
-) -> Result<GeminiAnalysisResult, AppError> {
+) -> Result<(GeminiAnalysisResult, Option<GeminiTokenUsage>), AppError> {
     if api_key.trim().is_empty() {
         return Err(AppError::MissingApiKey);
     }
@@ -354,7 +415,10 @@ pub async fn estimate_food_text(
     send_nutrition_request(api_key, model, parts).await
 }
 
-pub async fn test_connection(api_key: &str, model: &str) -> Result<String, AppError> {
+pub async fn test_connection(
+    api_key: &str,
+    model: &str,
+) -> Result<(String, Option<GeminiTokenUsage>), AppError> {
     if api_key.trim().is_empty() {
         return Err(AppError::MissingApiKey);
     }
@@ -394,7 +458,8 @@ pub async fn test_connection(api_key: &str, model: &str) -> Result<String, AppEr
             .map_err(|e| AppError::GeminiApi(e.to_string()))?;
 
         if last_status.is_success() {
-            return Ok(format!("เชื่อมต่อสำเร็จ ({model})"));
+            let usage = parse_usage_metadata(&last_body);
+            return Ok((format!("เชื่อมต่อสำเร็จ ({model})"), usage));
         }
 
         if last_status == StatusCode::SERVICE_UNAVAILABLE && attempt == 0 {
@@ -409,6 +474,49 @@ pub async fn test_connection(api_key: &str, model: &str) -> Result<String, AppEr
     }
 
     Err(map_http_error(last_status, model, &last_body))
+}
+
+pub async fn get_model_info(api_key: &str, model: &str) -> Result<GeminiModelInfo, AppError> {
+    if api_key.trim().is_empty() {
+        return Err(AppError::MissingApiKey);
+    }
+
+    let trimmed = model.trim();
+    let normalized_model = trimmed.strip_prefix("models/").unwrap_or(trimmed);
+    if normalized_model.is_empty() {
+        return Err(AppError::Validation("กรุณาระบุชื่อโมเดล Gemini".to_string()));
+    }
+
+    let url = format!("{GEMINI_API_BASE}/{normalized_model}");
+    let client = Client::builder()
+        .timeout(Duration::from_secs(20))
+        .build()
+        .map_err(|e| AppError::GeminiApi(e.to_string()))?;
+
+    let resp = client
+        .get(&url)
+        .query(&[("key", api_key.trim())])
+        .send()
+        .await
+        .map_err(|e| {
+            if e.is_timeout() {
+                AppError::GeminiApi("หมดเวลาเชื่อมต่อ Gemini API กรุณาลองใหม่อีกครั้ง".to_string())
+            } else {
+                AppError::GeminiApi(format!("ไม่สามารถเชื่อมต่อ Gemini API ได้: {e}"))
+            }
+        })?;
+
+    let status = resp.status();
+    let body = resp
+        .text()
+        .await
+        .map_err(|e| AppError::GeminiApi(e.to_string()))?;
+
+    if status.is_success() {
+        return parse_model_info(&body, normalized_model);
+    }
+
+    Err(map_http_error(status, normalized_model, &body))
 }
 
 #[cfg(test)]
@@ -555,5 +663,65 @@ mod tests {
             "th",
         ));
         assert!(matches!(empty_name, Err(AppError::Validation(_))));
+    }
+
+    #[test]
+    fn parses_usage_metadata_when_present_or_missing() {
+        let with_usage = json!({
+            "candidates": [{
+                "content": {
+                    "parts": [{
+                        "text": "{\"name\":\"ส้มตำ\",\"calories\":180,\"carbsG\":25,\"proteinG\":6,\"fatG\":5,\"servingDescription\":\"1 จาน\",\"confidence\":\"high\",\"notes\":\"\"}"
+                    }]
+                }
+            }],
+            "usageMetadata": {
+                "promptTokenCount": 412,
+                "candidatesTokenCount": 95,
+                "totalTokenCount": 507
+            }
+        })
+        .to_string();
+
+        let (result, usage) = parse_gemini_response_with_usage(&with_usage).expect("parse with usage");
+        assert_eq!(result.name, "ส้มตำ");
+        assert_eq!(
+            usage,
+            Some(GeminiTokenUsage {
+                prompt_token_count: 412,
+                candidates_token_count: 95,
+                total_token_count: 507,
+            })
+        );
+        assert_eq!(parse_usage_metadata(&with_usage), usage);
+
+        let without_usage = json!({ "candidates": [] }).to_string();
+        assert_eq!(parse_usage_metadata(&without_usage), None);
+    }
+
+    #[test]
+    fn parses_model_info_with_fallbacks() {
+        let full_body = json!({
+            "name": "models/gemini-3.5-flash-lite",
+            "displayName": "Gemini 3.5 Flash-Lite",
+            "inputTokenLimit": 1048576,
+            "outputTokenLimit": 65536
+        })
+        .to_string();
+        let info = parse_model_info(&full_body, "gemini-3.5-flash-lite").expect("parse full");
+        assert_eq!(info.display_name, "Gemini 3.5 Flash-Lite");
+        assert_eq!(info.input_token_limit, 1_048_576);
+        assert_eq!(info.output_token_limit, 65_536);
+
+        let minimal = parse_model_info("{}", "gemini-3.5-flash-lite").expect("parse minimal");
+        assert_eq!(minimal.display_name, "gemini-3.5-flash-lite");
+        assert_eq!(minimal.input_token_limit, 0);
+        assert_eq!(minimal.output_token_limit, 0);
+
+        let missing_key = tauri::async_runtime::block_on(get_model_info(
+            "   ",
+            "gemini-3.5-flash-lite",
+        ));
+        assert!(matches!(missing_key, Err(AppError::MissingApiKey)));
     }
 }
