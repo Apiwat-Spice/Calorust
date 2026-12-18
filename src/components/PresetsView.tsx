@@ -342,7 +342,7 @@ export function PresetsView({
       {toast && (
         <div
           role="status"
-          className="fixed top-4 left-1/2 -translate-x-1/2 z-50 max-w-xs w-[calc(100%-2rem)] rounded-2xl bg-slate-900 dark:bg-emerald-600 text-white px-4 py-2.5 text-xs font-semibold shadow-lg flex items-center gap-2"
+          className="fixed top-[calc(1rem+env(safe-area-inset-top,0px))] left-1/2 -translate-x-1/2 z-50 max-w-xs w-[calc(100%-2rem)] rounded-2xl bg-slate-900 dark:bg-emerald-600 text-white px-4 py-2.5 text-xs font-semibold shadow-lg flex items-center gap-2"
         >
           <span className="w-5 h-5 rounded-full bg-emerald-500 dark:bg-white/20 flex items-center justify-center shrink-0">
             <Check className="w-3 h-3 text-white" />
@@ -352,7 +352,7 @@ export function PresetsView({
       )}
 
       {/* Sticky Header */}
-      <header className="sticky top-0 z-20 bg-slate-50/95 dark:bg-slate-950/95 backdrop-blur-md border-b border-slate-200/70 dark:border-slate-800/70 px-4 pt-3.5 pb-3 space-y-3">
+      <header className="sticky top-0 z-20 bg-slate-50/95 dark:bg-slate-950/95 backdrop-blur-md border-b border-slate-200/70 dark:border-slate-800/70 px-4 safe-top pb-3 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">

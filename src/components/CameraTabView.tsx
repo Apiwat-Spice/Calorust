@@ -206,7 +206,7 @@ export function CameraTabView({
   return (
     <div className="relative flex flex-col min-h-dvh pb-24 bg-slate-950 text-white">
       {/* Top Overlay Header */}
-      <header className="relative z-20 flex items-center justify-between gap-2 px-4 pt-3.5 pb-3 bg-gradient-to-b from-slate-950/90 to-slate-950/30">
+      <header className="relative z-20 flex items-center justify-between gap-2 px-4 safe-top pb-3 bg-gradient-to-b from-slate-950/90 to-slate-950/30">
         <div className="min-w-0">
           <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-400">
             {formatDateShort(selectedDate, lang)}

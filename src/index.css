@@ -58,6 +58,10 @@ html.latte {
   animation: scan-line 2s ease-in-out infinite;
 }
 
+.safe-top {
+  padding-top: calc(0.875rem + env(safe-area-inset-top, 0px));
+}
+
 .safe-bottom {
   padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
 }
