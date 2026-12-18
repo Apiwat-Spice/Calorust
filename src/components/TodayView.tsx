@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import {
   Camera,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Coffee,
@@ -19,9 +20,11 @@ import {
   type DayDetail,
   type DaySummary,
   type FoodLog,
+  type MealColors,
   type MealType,
   type ResolvedTheme,
 } from "../types";
+import { getMealHeaderStyle } from "../utils/color";
 import {
   addDays,
   formatDateShort,
@@ -42,6 +45,7 @@ interface TodayViewProps {
   loading: boolean;
   error: string | null;
   resolvedTheme: ResolvedTheme;
+  mealColors: MealColors;
   onCycleTheme: () => void;
   onAddFood: () => void;
   onEditFood: (log: FoodLog) => void;
@@ -69,6 +73,7 @@ export function TodayView({
   loading,
   error,
   resolvedTheme,
+  mealColors,
   onCycleTheme,
   onAddFood,
   onEditFood,
@@ -77,6 +82,21 @@ export function TodayView({
   const { lang, t } = useI18n();
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [collapsedMeals, setCollapsedMeals] = useState<
+    Record<MealType, boolean>
+  >({
+    breakfast: false,
+    lunch: false,
+    dinner: false,
+    snack: false,
+  });
+
+  function toggleMeal(mealType: MealType) {
+    setCollapsedMeals((prev) => ({
+      ...prev,
+      [mealType]: !prev[mealType],
+    }));
+  }
 
   const today = todayIso();
   const isToday = selectedDate === today;
@@ -260,6 +280,7 @@ export function TodayView({
               <CalorieRing
                 consumed={summary.totalCalories}
                 goal={summary.goal.calories}
+                status={summary.status}
               />
               <MacroBars
                 carbsG={summary.totalCarbsG}
@@ -303,121 +324,151 @@ export function TodayView({
                 (acc, item) => acc + item.calories,
                 0,
               );
+              const isCollapsed = collapsedMeals[mealType];
+              const headerStyle = getMealHeaderStyle(mealColors[mealType]);
 
               return (
                 <div
                   key={mealType}
                   className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 overflow-hidden shadow-xs"
                 >
-                  <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100 dark:border-slate-800/80">
-                    <div className="flex items-center gap-2">
-                      <span className="w-7 h-7 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center">
+                  <button
+                    type="button"
+                    onClick={() => toggleMeal(mealType)}
+                    aria-expanded={!isCollapsed}
+                    style={{
+                      backgroundColor: headerStyle.backgroundColor,
+                      color: headerStyle.color,
+                    }}
+                    className={`w-full flex items-center justify-between px-4 py-3 text-left transition-opacity hover:opacity-95 ${
+                      isCollapsed
+                        ? ""
+                        : "border-b border-black/5 dark:border-white/10"
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        style={{
+                          backgroundColor: headerStyle.iconBg,
+                          color: headerStyle.color,
+                        }}
+                        className="w-7 h-7 rounded-xl flex items-center justify-center shrink-0"
+                      >
                         <MealIcon className="w-4 h-4" />
                       </span>
-                      <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                      <h2 className="text-sm font-bold truncate">
                         {t.meals[mealType]}
                       </h2>
-                      <span className="text-xs text-slate-400 dark:text-slate-500">
+                      <span
+                        style={{ color: headerStyle.mutedColor }}
+                        className="text-xs font-medium shrink-0"
+                      >
                         ({items.length})
                       </span>
                     </div>
-                    <span className="text-xs font-bold text-slate-700 dark:text-slate-300 tabular-nums">
-                      {Math.round(mealCalories).toLocaleString()} {t.common.kcal}
-                    </span>
-                  </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="text-xs font-bold tabular-nums">
+                        {Math.round(mealCalories).toLocaleString()}{" "}
+                        {t.common.kcal}
+                      </span>
+                      <ChevronDown
+                        style={{ color: headerStyle.mutedColor }}
+                        className={`w-4 h-4 transition-transform duration-200 ${
+                          isCollapsed ? "-rotate-90" : "rotate-0"
+                        }`}
+                      />
+                    </div>
+                  </button>
 
-                  <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
-                    {items.map((log) => {
-                      const isConfirming = confirmDeleteId === log.id;
-                      const isDeleting = deletingId === log.id;
+                  {!isCollapsed && (
+                    <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                      {items.map((log) => {
+                        const isConfirming = confirmDeleteId === log.id;
+                        const isDeleting = deletingId === log.id;
 
-                      return (
-                        <div
-                          key={log.id}
-                          className="flex items-start gap-3 px-4 py-3 hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
-                        >
-                          <button
-                            type="button"
-                            onClick={() => onEditFood(log)}
-                            className="flex items-start gap-3 flex-1 min-w-0 text-left"
+                        return (
+                          <div
+                            key={log.id}
+                            className="flex items-start gap-3 px-4 py-3 hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
                           >
-                            <FoodThumbnail
-                              imagePath={log.imagePath}
-                              alt={log.name}
-                            />
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-start justify-between gap-2">
-                                <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">
-                                  {log.name}
-                                </p>
-                                <span className="shrink-0 text-sm font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
-                                  {Math.round(log.calories).toLocaleString()}
-                                  <span className="text-[10px] font-medium text-slate-400 ml-0.5">
-                                    {t.common.kcal}
+                            <button
+                              type="button"
+                              onClick={() => onEditFood(log)}
+                              className="flex items-start gap-3 flex-1 min-w-0 text-left"
+                            >
+                              <FoodThumbnail
+                                imagePath={log.imagePath}
+                                alt={log.name}
+                              />
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-start justify-between gap-2">
+                                  <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                                    {log.name}
+                                  </p>
+                                  <span className="shrink-0 text-sm font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                                    {Math.round(log.calories).toLocaleString()}
+                                    <span className="text-[10px] font-medium text-slate-400 ml-0.5">
+                                      {t.common.kcal}
+                                    </span>
                                   </span>
-                                </span>
-                              </div>
+                                </div>
 
-                              <div className="flex flex-wrap items-center gap-1.5 mt-1.5 text-[11px] font-medium tabular-nums">
-                                <span className="px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300">
-                                  {t.common.carbsShort} {Math.round(log.carbsG)}g
-                                </span>
-                                <span className="px-2 py-0.5 rounded-md bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300">
-                                  {t.common.proteinShort}{" "}
-                                  {Math.round(log.proteinG)}g
-                                </span>
-                                <span className="px-2 py-0.5 rounded-md bg-violet-50 dark:bg-violet-500/15 text-violet-700 dark:text-violet-300">
-                                  {t.common.fatShort} {Math.round(log.fatG)}g
-                                </span>
+                                <div className="flex flex-wrap items-center gap-1.5 mt-1.5 text-[11px] font-medium tabular-nums">
+                                  <span className="px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                                    {t.common.carbsShort}{" "}
+                                    {Math.round(log.carbsG)}g
+                                  </span>
+                                  <span className="px-2 py-0.5 rounded-md bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300">
+                                    {t.common.proteinShort}{" "}
+                                    {Math.round(log.proteinG)}g
+                                  </span>
+                                  <span className="px-2 py-0.5 rounded-md bg-violet-50 dark:bg-violet-500/15 text-violet-700 dark:text-violet-300">
+                                    {t.common.fatShort} {Math.round(log.fatG)}g
+                                  </span>
+                                </div>
                               </div>
+                            </button>
 
-                              {log.note.trim().length > 0 && (
-                                <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400 line-clamp-2">
-                                  {log.note}
-                                </p>
+                            <div className="shrink-0 flex items-center pt-0.5">
+                              {isConfirming ? (
+                                <div className="flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    disabled={isDeleting}
+                                    onClick={() => handleConfirmDelete(log.id)}
+                                    className="px-2 py-1 rounded-lg bg-rose-500 text-white text-[11px] font-semibold hover:bg-rose-600 disabled:opacity-50"
+                                  >
+                                    {isDeleting
+                                      ? t.common.deleting
+                                      : t.common.delete}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isDeleting}
+                                    onClick={() => setConfirmDeleteId(null)}
+                                    className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[11px] font-medium"
+                                  >
+                                    {t.common.cancel}
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteId(log.id)}
+                                  aria-label={t.todayView.deleteItemAria(
+                                    log.name,
+                                  )}
+                                  className="p-1.5 rounded-xl text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
                               )}
                             </div>
-                          </button>
-
-                          <div className="shrink-0 flex items-center pt-0.5">
-                            {isConfirming ? (
-                              <div className="flex items-center gap-1">
-                                <button
-                                  type="button"
-                                  disabled={isDeleting}
-                                  onClick={() => handleConfirmDelete(log.id)}
-                                  className="px-2 py-1 rounded-lg bg-rose-500 text-white text-[11px] font-semibold hover:bg-rose-600 disabled:opacity-50"
-                                >
-                                  {isDeleting
-                                    ? t.common.deleting
-                                    : t.common.delete}
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={isDeleting}
-                                  onClick={() => setConfirmDeleteId(null)}
-                                  className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[11px] font-medium"
-                                >
-                                  {t.common.cancel}
-                                </button>
-                              </div>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteId(log.id)}
-                                aria-label={t.todayView.deleteItemAria(
-                                  log.name,
-                                )}
-                                className="p-1.5 rounded-xl text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
-                            )}
                           </div>
-                        </div>
-                      );
-                    })}
-                  </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               );
             })}

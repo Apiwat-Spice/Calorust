@@ -5,6 +5,7 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  Crop,
   ImagePlus,
   Loader2,
   PenLine,
@@ -35,6 +36,7 @@ import {
 import { formatDateShort, inferDefaultMealType } from "../utils/date";
 import { readAndCompressImage } from "../utils/image";
 import { FoodThumbnail } from "./FoodThumbnail";
+import { ImageCropModal } from "./ImageCropModal";
 import { IconPicker, PresetIcon, type PresetIconId } from "./PresetIcon";
 
 interface FoodFormState {
@@ -207,6 +209,7 @@ export function LogFoodModal({
 
   const [categories, setCategories] = useState<PresetCategory[]>([]);
   const [presetOptionsOpen, setPresetOptionsOpen] = useState(false);
+  const [cropOpen, setCropOpen] = useState(false);
 
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
@@ -711,7 +714,7 @@ export function LogFoodModal({
             {/* Photo Attachment + Explicit AI Analysis Controls */}
             {flow.photo.kind !== "none" ? (
               <div className="space-y-2.5">
-                <div className="relative rounded-2xl overflow-hidden bg-slate-100 dark:bg-slate-800 h-44 border border-slate-200/80 dark:border-slate-700/80 flex items-center justify-center">
+                <div className="relative w-44 h-44 mx-auto rounded-2xl overflow-hidden bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700/80 flex items-center justify-center shadow-xs">
                   {photoPreviewUrl ? (
                     <img
                       src={photoPreviewUrl}
@@ -721,9 +724,20 @@ export function LogFoodModal({
                   ) : (
                     <Loader2 className="w-5 h-5 animate-spin text-slate-400" />
                   )}
+                  {photoPreviewUrl && !isSaving && (
+                    <button
+                      type="button"
+                      onClick={() => setCropOpen(true)}
+                      aria-label={t.cropModal.cropButton}
+                      className="absolute top-2 right-2 inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-slate-900/75 hover:bg-slate-900/90 active:scale-95 text-white text-[11px] font-semibold backdrop-blur-xs shadow-sm transition-all"
+                    >
+                      <Crop className="w-3.5 h-3.5" />
+                      <span>{t.cropModal.cropButton}</span>
+                    </button>
+                  )}
                   {aiMeta && (
                     <span
-                      className={`absolute top-2.5 left-2.5 px-2.5 py-1 rounded-full text-[11px] font-semibold backdrop-blur-sm ${CONFIDENCE_BADGE_CLASS[aiMeta.confidence]}`}
+                      className={`absolute bottom-2 left-2 px-2.5 py-1 rounded-full text-[11px] font-semibold backdrop-blur-sm ${CONFIDENCE_BADGE_CLASS[aiMeta.confidence]}`}
                     >
                       {t.logModal.confidence[aiMeta.confidence]}
                     </span>
@@ -1155,6 +1169,32 @@ export function LogFoodModal({
           className="hidden"
         />
       </div>
+
+      {cropOpen &&
+        flow.kind === "review" &&
+        (() => {
+          const cropSourceUrl = getPhotoPreviewUrl(flow.photo);
+          if (!cropSourceUrl) return null;
+          return (
+            <ImageCropModal
+              imageUrl={cropSourceUrl}
+              onCancel={() => setCropOpen(false)}
+              onApply={(croppedUrl) => {
+                setFlow((prev) =>
+                  prev.kind === "review"
+                    ? {
+                        ...prev,
+                        photo: { kind: "new", dataUrl: croppedUrl },
+                        aiMeta: undefined,
+                        error: undefined,
+                      }
+                    : prev,
+                );
+                setCropOpen(false);
+              }}
+            />
+          );
+        })()}
     </div>
   );
 }

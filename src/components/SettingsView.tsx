@@ -5,6 +5,7 @@ import {
   ChevronDown,
   ChevronUp,
   Coffee,
+  Cookie,
   Copy,
   ExternalLink,
   Eye,
@@ -15,9 +16,13 @@ import {
   Loader2,
   Monitor,
   Moon,
+  Palette,
+  RotateCcw,
   Sparkles,
   Sun,
+  Sunset,
   Target,
+  UtensilsCrossed,
 } from "lucide-react";
 import {
   calculateTdee,
@@ -29,25 +34,39 @@ import {
   updateGoal,
 } from "../api";
 import { useI18n } from "../i18n";
-import type {
-  ActivityLevel,
-  AppSettings,
-  DailyGoal,
-  FitnessGoal,
-  GeminiQuotaInfo,
-  Gender,
-  Language,
-  TdeeResult,
-  ThemeMode,
+import {
+  DEFAULT_MEAL_COLORS,
+  MEAL_ORDER,
+  type ActivityLevel,
+  type AppSettings,
+  type DailyGoal,
+  type FitnessGoal,
+  type GeminiQuotaInfo,
+  type Gender,
+  type Language,
+  type MealColors,
+  type MealType,
+  type TdeeResult,
+  type ThemeMode,
 } from "../types";
+import { getMealHeaderStyle, normalizeHexColor } from "../utils/color";
 
 interface SettingsViewProps {
   settings: AppSettings | null;
+  mealColors: MealColors;
   onSettingsUpdated: (next: AppSettings) => void;
   onLanguageChange: (lang: Language) => void;
   onThemeChange: (theme: ThemeMode) => void;
+  onMealColorsChange: (next: MealColors) => void;
   onGoalUpdated: () => void;
 }
+
+const MEAL_ICON: Record<MealType, typeof Coffee> = {
+  breakfast: Coffee,
+  lunch: UtensilsCrossed,
+  dinner: Sunset,
+  snack: Cookie,
+};
 
 const GEMINI_MODEL_IDS = [
   "gemini-3.5-flash-lite",
@@ -108,9 +127,11 @@ function ratiosFromGoal(goal: DailyGoal): { c: number; p: number; f: number } {
 
 export function SettingsView({
   settings,
+  mealColors,
   onSettingsUpdated,
   onLanguageChange,
   onThemeChange,
+  onMealColorsChange,
   onGoalUpdated,
 }: SettingsViewProps) {
   const { lang, t } = useI18n();
@@ -353,6 +374,11 @@ export function SettingsView({
     Boolean(settings?.hasApiKey) || apiKeyInput.trim().length > 0;
 
   const currentTheme: ThemeMode = settings?.theme ?? "system";
+  const isDefaultMealColors = MEAL_ORDER.every(
+    (meal) =>
+      normalizeHexColor(mealColors[meal], DEFAULT_MEAL_COLORS[meal]) ===
+      DEFAULT_MEAL_COLORS[meal],
+  );
 
   return (
     <div className="pb-28">
@@ -446,6 +472,103 @@ export function SettingsView({
                       {t.settingsView.themes[value]}
                     </span>
                   </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Meal Colors Section */}
+          <div className="border-t border-slate-100 dark:border-slate-800 pt-3.5 space-y-3">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="w-8 h-8 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                  <Palette className="w-4 h-4" />
+                </span>
+                <div className="min-w-0">
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                    {t.settingsView.mealColorsTitle}
+                  </h2>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {t.settingsView.mealColorsSubtitle}
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                disabled={isDefaultMealColors}
+                onClick={() => onMealColorsChange({ ...DEFAULT_MEAL_COLORS })}
+                className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-[11px] font-semibold text-slate-600 dark:text-slate-300 disabled:opacity-40 transition-colors"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>{t.settingsView.resetMealColors}</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              {MEAL_ORDER.map((meal) => {
+                const MealIcon = MEAL_ICON[meal];
+                const normalizedHex = normalizeHexColor(
+                  mealColors[meal],
+                  DEFAULT_MEAL_COLORS[meal],
+                );
+                const previewStyle = getMealHeaderStyle(normalizedHex);
+
+                return (
+                  <label
+                    key={meal}
+                    className="flex flex-col gap-2 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 hover:border-emerald-400 p-2.5 cursor-pointer transition-colors"
+                  >
+                    <div
+                      style={{
+                        backgroundColor: previewStyle.backgroundColor,
+                        color: previewStyle.color,
+                      }}
+                      className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl"
+                    >
+                      <span
+                        style={{
+                          backgroundColor: previewStyle.iconBg,
+                          color: previewStyle.color,
+                        }}
+                        className="w-5 h-5 rounded-lg flex items-center justify-center shrink-0"
+                      >
+                        <MealIcon className="w-3 h-3" />
+                      </span>
+                      <span className="text-xs font-bold truncate">
+                        {t.meals[meal]}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 px-0.5">
+                      <span className="text-[11px] font-mono font-semibold text-slate-600 dark:text-slate-300">
+                        {normalizedHex}
+                      </span>
+                      <span
+                        style={{ backgroundColor: normalizedHex }}
+                        className="relative w-6 h-6 rounded-lg border border-black/15 dark:border-white/20 shadow-xs shrink-0 overflow-hidden"
+                      >
+                        <input
+                          type="color"
+                          value={normalizedHex.toLowerCase()}
+                          aria-label={t.settingsView.pickMealColorAria(
+                            t.meals[meal],
+                          )}
+                          onChange={(e) => {
+                            const nextHex = normalizeHexColor(
+                              e.target.value,
+                              DEFAULT_MEAL_COLORS[meal],
+                            );
+                            onMealColorsChange({
+                              ...mealColors,
+                              [meal]: nextHex,
+                            });
+                          }}
+                          className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                        />
+                      </span>
+                    </div>
+                  </label>
                 );
               })}
             </div>

@@ -116,6 +116,17 @@ export interface Strings {
     systemBadge: string;
     categoryNameRequired: string;
     deleteCategoryWarning: string;
+    scrollLeft: string;
+    scrollRight: string;
+  };
+  cropModal: {
+    title: string;
+    cropButton: string;
+    hint: string;
+    zoomIn: string;
+    zoomOut: string;
+    reset: string;
+    apply: string;
   };
   presetForm: {
     createTitle: string;
@@ -240,6 +251,10 @@ export interface Strings {
     languageSubtitle: string;
     themeTitle: string;
     themes: Record<ThemeMode, string>;
+    mealColorsTitle: string;
+    mealColorsSubtitle: string;
+    resetMealColors: string;
+    pickMealColorAria: (meal: string) => string;
   };
   systemCategories: Record<string, string>;
 }
@@ -365,6 +380,17 @@ const TH_STRINGS: Strings = {
     systemBadge: "ค่าเริ่มต้น",
     categoryNameRequired: "กรุณาระบุชื่อหมวดหมู่",
     deleteCategoryWarning: "ลบแล้วเมนูในหมวดนี้จะย้ายไปอยู่ที่ อื่นๆ",
+    scrollLeft: "เลื่อนหมวดหมู่ไปทางซ้าย",
+    scrollRight: "เลื่อนหมวดหมู่ไปทางขวา",
+  },
+  cropModal: {
+    title: "ครอปรูปอาหาร",
+    cropButton: "ครอป",
+    hint: "ลากเพื่อจัดตำแหน่ง และซูมให้พอดีกรอบสี่เหลี่ยม",
+    zoomIn: "ซูมเข้า",
+    zoomOut: "ซูมออก",
+    reset: "รีเซ็ต",
+    apply: "ใช้รูปนี้",
   },
   presetForm: {
     createTitle: "สร้างเมนูประจำ",
@@ -517,6 +543,10 @@ const TH_STRINGS: Strings = {
       dark: "มืด",
       system: "ตามระบบ",
     },
+    mealColorsTitle: "สีหัวข้อมื้ออาหาร",
+    mealColorsSubtitle: "ปรับแต่งสีแถบหัวข้อมื้ออาหารและป้ายมื้อในปฏิทิน",
+    resetMealColors: "รีเซ็ตสีเริ่มต้น",
+    pickMealColorAria: (meal) => `เลือกสีมื้อ${meal}`,
   },
   systemCategories: {
     main: "อาหาร",
@@ -648,6 +678,17 @@ const EN_STRINGS: Strings = {
     systemBadge: "Default",
     categoryNameRequired: "Please enter a category name",
     deleteCategoryWarning: "Deleting moves its presets to Other",
+    scrollLeft: "Scroll categories left",
+    scrollRight: "Scroll categories right",
+  },
+  cropModal: {
+    title: "Crop Food Photo",
+    cropButton: "Crop",
+    hint: "Drag to reposition and zoom to fit the square frame",
+    zoomIn: "Zoom in",
+    zoomOut: "Zoom out",
+    reset: "Reset",
+    apply: "Apply",
   },
   presetForm: {
     createTitle: "New Preset",
@@ -801,6 +842,10 @@ const EN_STRINGS: Strings = {
       dark: "Dark",
       system: "System",
     },
+    mealColorsTitle: "Meal Colors",
+    mealColorsSubtitle: "Customize meal section headers and calendar badges",
+    resetMealColors: "Reset colors",
+    pickMealColorAria: (meal) => `Choose color for ${meal}`,
   },
   systemCategories: {
     main: "Food",

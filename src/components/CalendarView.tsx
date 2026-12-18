@@ -7,7 +7,9 @@ import {
   type DayDetail,
   type DaySummary,
   type GoalStatus,
+  type MealColors,
 } from "../types";
+import { getMealHeaderStyle } from "../utils/color";
 import {
   formatDateFull,
   formatMonthYear,
@@ -22,6 +24,7 @@ import { MacroBars } from "./MacroBars";
 interface CalendarViewProps {
   selectedDate: string;
   refreshKey: number;
+  mealColors: MealColors;
   onJumpToDate: (date: string) => void;
   onAddFoodForDate: (date: string) => void;
 }
@@ -37,6 +40,7 @@ const STATUS_RING_CLASS: Record<GoalStatus, string> = {
 export function CalendarView({
   selectedDate,
   refreshKey,
+  mealColors,
   onJumpToDate,
   onAddFoodForDate,
 }: CalendarViewProps) {
@@ -365,33 +369,54 @@ export function CalendarView({
                 </p>
               ) : (
                 <div className="divide-y divide-slate-100 dark:divide-slate-800/80 pt-1">
-                  {dayDetail.logs.map((log) => (
-                    <div
-                      key={log.id}
-                      className="flex items-center gap-3 py-2.5 first:pt-1 last:pb-0"
-                    >
-                      <FoodThumbnail
-                        imagePath={log.imagePath}
-                        alt={log.name}
-                        size="sm"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-                          {log.name}
-                        </p>
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-                          {t.meals[log.mealType]} · {t.common.carbsShort}{" "}
-                          {Math.round(log.carbsG)}g · {t.common.proteinShort}{" "}
-                          {Math.round(log.proteinG)}g · {t.common.fatShort}{" "}
-                          {Math.round(log.fatG)}g
-                        </p>
+                  {dayDetail.logs.map((log) => {
+                    const mealStyle = getMealHeaderStyle(
+                      mealColors[log.mealType],
+                    );
+
+                    return (
+                      <div
+                        key={log.id}
+                        className="flex items-center gap-3 py-2.5 first:pt-1 last:pb-0"
+                      >
+                        <FoodThumbnail
+                          imagePath={log.imagePath}
+                          alt={log.name}
+                          size="sm"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                            {log.name}
+                          </p>
+                          <div className="flex flex-wrap items-center gap-1 mt-1 text-[10px] font-semibold tabular-nums">
+                            <span
+                              style={{
+                                backgroundColor: mealStyle.backgroundColor,
+                                color: mealStyle.color,
+                              }}
+                              className="px-1.5 py-0.5 rounded-md"
+                            >
+                              {t.meals[log.mealType]}
+                            </span>
+                            <span className="px-1.5 py-0.5 rounded-md bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                              {t.common.carbsShort} {Math.round(log.carbsG)}g
+                            </span>
+                            <span className="px-1.5 py-0.5 rounded-md bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300">
+                              {t.common.proteinShort} {Math.round(log.proteinG)}
+                              g
+                            </span>
+                            <span className="px-1.5 py-0.5 rounded-md bg-violet-50 dark:bg-violet-500/15 text-violet-700 dark:text-violet-300">
+                              {t.common.fatShort} {Math.round(log.fatG)}g
+                            </span>
+                          </div>
+                        </div>
+                        <span className="shrink-0 text-xs font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                          {Math.round(log.calories).toLocaleString()}{" "}
+                          {t.common.kcal}
+                        </span>
                       </div>
-                      <span className="shrink-0 text-xs font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
-                        {Math.round(log.calories).toLocaleString()}{" "}
-                        {t.common.kcal}
-                      </span>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </>

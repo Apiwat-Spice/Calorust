@@ -1,17 +1,44 @@
 import { useI18n } from "../i18n";
+import type { GoalStatus } from "../types";
 
 interface CalorieRingProps {
   consumed: number;
   goal: number;
+  status: GoalStatus;
 }
 
-export function CalorieRing({ consumed, goal }: CalorieRingProps) {
+export function CalorieRing({ consumed, goal, status }: CalorieRingProps) {
   const { t } = useI18n();
   const safeGoal = Math.max(1, goal);
   const ratio = consumed / safeGoal;
   const clamped = Math.min(1, Math.max(0, ratio));
-  const isOver = consumed > goal;
-  const diff = Math.abs(Math.round(goal - consumed));
+  const isOver = status === "over";
+  const isOnTarget = status === "onTarget";
+
+  const signedDelta = Math.round(consumed - goal);
+  const absDiff = Math.abs(signedDelta);
+
+  const label = isOver
+    ? t.ring.over
+    : isOnTarget
+      ? t.status.onTarget
+      : t.ring.remaining;
+
+  const displayValue = isOver
+    ? absDiff.toLocaleString()
+    : isOnTarget
+      ? signedDelta > 0
+        ? `+${absDiff.toLocaleString()}`
+        : signedDelta < 0
+          ? absDiff.toLocaleString()
+          : "0"
+      : Math.max(0, Math.round(goal - consumed)).toLocaleString();
+
+  const labelClass = isOver
+    ? "text-rose-500 dark:text-rose-400"
+    : isOnTarget
+      ? "text-emerald-600 dark:text-emerald-400"
+      : "text-slate-500 dark:text-slate-400";
 
   const size = 188;
   const strokeWidth = 14;
@@ -56,15 +83,7 @@ export function CalorieRing({ consumed, goal }: CalorieRingProps) {
         </svg>
 
         <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-4">
-          <span
-            className={`text-xs font-medium ${
-              isOver
-                ? "text-rose-500 dark:text-rose-400"
-                : "text-slate-500 dark:text-slate-400"
-            }`}
-          >
-            {isOver ? t.ring.over : t.ring.remaining}
-          </span>
+          <span className={`text-xs font-medium ${labelClass}`}>{label}</span>
           <span
             className={`text-3xl font-bold tracking-tight tabular-nums leading-tight mt-0.5 ${
               isOver
@@ -72,7 +91,7 @@ export function CalorieRing({ consumed, goal }: CalorieRingProps) {
                 : "text-slate-900 dark:text-white"
             }`}
           >
-            {diff.toLocaleString()}
+            {displayValue}
           </span>
           <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500 uppercase tracking-wider">
             {t.common.kcal}
