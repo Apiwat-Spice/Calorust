@@ -60,6 +60,11 @@ export interface Strings {
     emptySubtitle: string;
     addFirstMeal: string;
     deleteItemAria: (name: string) => string;
+    increaseQtyAria: (name: string) => string;
+    decreaseQtyAria: (name: string) => string;
+    showDetails: string;
+    hideDetails: string;
+    itemNumber: (index: number) => string;
   };
   calendarView: {
     eyebrow: string;
@@ -118,6 +123,9 @@ export interface Strings {
     deleteCategoryWarning: string;
     scrollLeft: string;
     scrollRight: string;
+    listView: string;
+    gridView: string;
+    viewModeAria: string;
   };
   cropModal: {
     title: string;
@@ -328,6 +336,11 @@ const TH_STRINGS: Strings = {
       "ถ่ายรูปอาหารให้ Gemini ช่วยคำนวณแคลอรี่และสารอาหาร หรือเลือกจากเมนูประจำได้เลย",
     addFirstMeal: "เพิ่มอาหารมื้อแรก",
     deleteItemAria: (name) => `ลบ ${name}`,
+    increaseQtyAria: (name) => `เพิ่ม ${name} 1 ชิ้น`,
+    decreaseQtyAria: (name) => `ลด ${name} 1 ชิ้น`,
+    showDetails: "ดูรายการย่อย",
+    hideDetails: "ซ่อนรายการย่อย",
+    itemNumber: (index) => `รายการที่ ${index}`,
   },
   calendarView: {
     eyebrow: "ปฏิทินการกิน",
@@ -388,6 +401,9 @@ const TH_STRINGS: Strings = {
     deleteCategoryWarning: "ลบแล้วเมนูในหมวดนี้จะย้ายไปอยู่ที่ อื่นๆ",
     scrollLeft: "เลื่อนหมวดหมู่ไปทางซ้าย",
     scrollRight: "เลื่อนหมวดหมู่ไปทางขวา",
+    listView: "รายการ",
+    gridView: "กริด",
+    viewModeAria: "สลับมุมมองรายการและกริด",
   },
   cropModal: {
     title: "ครอปรูปอาหาร",
@@ -632,6 +648,11 @@ const EN_STRINGS: Strings = {
       "Snap a food photo for Gemini AI analysis, pick from your presets, or enter manually.",
     addFirstMeal: "Log first meal",
     deleteItemAria: (name) => `Delete ${name}`,
+    increaseQtyAria: (name) => `Add 1 ${name}`,
+    decreaseQtyAria: (name) => `Remove 1 ${name}`,
+    showDetails: "Show items",
+    hideDetails: "Hide items",
+    itemNumber: (index) => `Item #${index}`,
   },
   calendarView: {
     eyebrow: "Food Calendar",
@@ -692,6 +713,9 @@ const EN_STRINGS: Strings = {
     deleteCategoryWarning: "Deleting moves its presets to Other",
     scrollLeft: "Scroll categories left",
     scrollRight: "Scroll categories right",
+    listView: "List",
+    gridView: "Grid",
+    viewModeAria: "Switch between list and grid view",
   },
   cropModal: {
     title: "Crop Food Photo",
