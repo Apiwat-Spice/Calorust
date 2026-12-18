@@ -16,6 +16,7 @@ pub const KV_GEMINI_API_KEY: &str = "gemini_api_key";
 pub const KV_GEMINI_MODEL: &str = "gemini_model";
 pub const KV_THEME: &str = "theme";
 pub const KV_LANGUAGE: &str = "language";
+pub const KV_MEAL_COLORS_JSON: &str = "meal_colors_json";
 const KV_PRESET_CATEGORIES_SEEDED: &str = "preset_categories_seeded";
 
 pub const DEFAULT_GEMINI_MODEL: &str = "gemini-3.5-flash-lite";

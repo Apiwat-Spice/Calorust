@@ -1,12 +1,12 @@
 use crate::db::{
     Database, DEFAULT_GEMINI_MODEL, DEFAULT_LANGUAGE, DEFAULT_THEME, KV_GEMINI_API_KEY,
-    KV_GEMINI_MODEL, KV_LANGUAGE, KV_THEME,
+    KV_GEMINI_MODEL, KV_LANGUAGE, KV_MEAL_COLORS_JSON, KV_THEME,
 };
 use crate::gemini;
 use crate::images;
 use crate::models::{
     AppError, AppSettings, DailyGoal, DayDetail, DaySummary, FoodLog, FoodPreset,
-    GeminiAnalysisResult, GeminiQuotaInfo, MealType, PresetCategory, SaveFoodLogInput,
+    GeminiAnalysisResult, GeminiQuotaInfo, MealColors, MealType, PresetCategory, SaveFoodLogInput,
     SaveFoodPresetInput, SavePresetCategoryInput, TdeeInput, TdeeResult,
 };
 use crate::nutrition;
@@ -88,6 +88,36 @@ fn resolve_language(db: &Database) -> Result<String, AppError> {
         .map(|l| l.trim().to_ascii_lowercase())
         .filter(|l| matches!(l.as_str(), "th" | "en"))
         .unwrap_or_else(|| DEFAULT_LANGUAGE.to_string()))
+}
+
+fn normalize_hex_color(raw: &str, label: &str) -> Result<String, AppError> {
+    let trimmed = raw.trim();
+    let bytes = trimmed.as_bytes();
+    if bytes.len() != 7 || bytes[0] != b'#' || !bytes[1..].iter().all(u8::is_ascii_hexdigit) {
+        return Err(AppError::Validation(format!(
+            "สีของ{label}ไม่ถูกต้อง: {raw} (ต้องเป็นรหัสสี #RRGGBB)"
+        )));
+    }
+    Ok(trimmed.to_ascii_uppercase())
+}
+
+fn normalize_meal_colors(colors: &MealColors) -> Result<MealColors, AppError> {
+    Ok(MealColors {
+        breakfast: normalize_hex_color(&colors.breakfast, "breakfast")?,
+        lunch: normalize_hex_color(&colors.lunch, "lunch")?,
+        dinner: normalize_hex_color(&colors.dinner, "dinner")?,
+        snack: normalize_hex_color(&colors.snack, "snack")?,
+    })
+}
+
+fn resolve_meal_colors(db: &Database) -> Result<MealColors, AppError> {
+    match db.get_setting_raw(KV_MEAL_COLORS_JSON)? {
+        Some(raw) => Ok(serde_json::from_str::<MealColors>(&raw)
+            .ok()
+            .and_then(|colors| normalize_meal_colors(&colors).ok())
+            .unwrap_or_default()),
+        None => Ok(MealColors::default()),
+    }
 }
 
 fn resolve_key_and_model(
@@ -206,6 +236,7 @@ fn build_app_settings(db: &Database) -> Result<AppSettings, AppError> {
         .filter(|t| matches!(t.as_str(), "light" | "dark" | "latte" | "system"))
         .unwrap_or_else(|| DEFAULT_THEME.to_string());
     let language = resolve_language(db)?;
+    let meal_colors = resolve_meal_colors(db)?;
 
     Ok(AppSettings {
         gemini_api_key_masked: masked,
@@ -214,6 +245,7 @@ fn build_app_settings(db: &Database) -> Result<AppSettings, AppError> {
         gemini_model,
         theme,
         language,
+        meal_colors,
     })
 }
 
@@ -466,27 +498,27 @@ pub fn get_settings(state: State<'_, AppState>) -> Result<AppSettings, AppError>
     build_app_settings(&state.db)
 }
 
-#[tauri::command]
-pub fn save_settings(
-    state: State<'_, AppState>,
+fn apply_settings(
+    db: &Database,
     gemini_api_key: Option<String>,
     gemini_model: Option<String>,
     theme: Option<String>,
     language: Option<String>,
+    meal_colors: Option<MealColors>,
 ) -> Result<AppSettings, AppError> {
     if let Some(key) = gemini_api_key {
         let trimmed = key.trim();
         if trimmed.is_empty() {
-            state.db.delete_setting_raw(KV_GEMINI_API_KEY)?;
+            db.delete_setting_raw(KV_GEMINI_API_KEY)?;
         } else {
-            state.db.set_setting_raw(KV_GEMINI_API_KEY, trimmed)?;
+            db.set_setting_raw(KV_GEMINI_API_KEY, trimmed)?;
         }
     }
 
     if let Some(model) = gemini_model {
         let trimmed = model.trim();
         if !trimmed.is_empty() {
-            state.db.set_setting_raw(KV_GEMINI_MODEL, trimmed)?;
+            db.set_setting_raw(KV_GEMINI_MODEL, trimmed)?;
         }
     }
 
@@ -497,7 +529,7 @@ pub fn save_settings(
                 "ธีมไม่ถูกต้อง: {theme_val} (รองรับ light, dark, latte, system)"
             )));
         }
-        state.db.set_setting_raw(KV_THEME, &normalized)?;
+        db.set_setting_raw(KV_THEME, &normalized)?;
     }
 
     if let Some(lang_val) = language {
@@ -507,10 +539,35 @@ pub fn save_settings(
                 "ภาษาไม่ถูกต้อง: {lang_val} (รองรับ th, en)"
             )));
         }
-        state.db.set_setting_raw(KV_LANGUAGE, &normalized)?;
+        db.set_setting_raw(KV_LANGUAGE, &normalized)?;
     }
 
-    build_app_settings(&state.db)
+    if let Some(colors) = meal_colors {
+        let normalized = normalize_meal_colors(&colors)?;
+        let json = serde_json::to_string(&normalized)?;
+        db.set_setting_raw(KV_MEAL_COLORS_JSON, &json)?;
+    }
+
+    build_app_settings(db)
+}
+
+#[tauri::command]
+pub fn save_settings(
+    state: State<'_, AppState>,
+    gemini_api_key: Option<String>,
+    gemini_model: Option<String>,
+    theme: Option<String>,
+    language: Option<String>,
+    meal_colors: Option<MealColors>,
+) -> Result<AppSettings, AppError> {
+    apply_settings(
+        &state.db,
+        gemini_api_key,
+        gemini_model,
+        theme,
+        language,
+        meal_colors,
+    )
 }
 
 #[tauri::command]
@@ -641,5 +698,68 @@ mod tests {
 
         let invalid = resolve_image_change(dir.path(), None, None, Some(true), Some("../evil.jpg"));
         assert!(matches!(invalid, Err(AppError::Validation(_))));
+    }
+
+    #[test]
+    fn meal_colors_defaults_persistence_and_validation() {
+        let db = Database::open_in_memory().expect("in-memory db");
+
+        let defaults = build_app_settings(&db).expect("defaults");
+        assert_eq!(defaults.meal_colors, MealColors::default());
+        assert_eq!(defaults.meal_colors.breakfast, "#9EDBED");
+        assert_eq!(defaults.meal_colors.lunch, "#FCBA58");
+        assert_eq!(defaults.meal_colors.dinner, "#DA4B52");
+        assert_eq!(defaults.meal_colors.snack, "#7B1760");
+
+        let custom = MealColors {
+            breakfast: " #11aa22 ".to_string(),
+            lunch: "#33bb44".to_string(),
+            dinner: "#55cc66".to_string(),
+            snack: "#77dd88".to_string(),
+        };
+        let expected = MealColors {
+            breakfast: "#11AA22".to_string(),
+            lunch: "#33BB44".to_string(),
+            dinner: "#55CC66".to_string(),
+            snack: "#77DD88".to_string(),
+        };
+
+        let saved = apply_settings(&db, None, None, None, None, Some(custom)).expect("save custom");
+        assert_eq!(saved.meal_colors, expected);
+
+        let reloaded = build_app_settings(&db).expect("reloaded");
+        assert_eq!(reloaded.meal_colors, expected);
+
+        for bad_hex in ["#12345", "#1234567", "123456", "#GGGGGG", "#12345ก"] {
+            let invalid = MealColors {
+                breakfast: bad_hex.to_string(),
+                ..expected.clone()
+            };
+            let err = apply_settings(&db, None, None, None, None, Some(invalid));
+            assert!(
+                matches!(err, Err(AppError::Validation(_))),
+                "expected validation error for {bad_hex}"
+            );
+        }
+
+        let after_invalid = build_app_settings(&db).expect("unchanged after invalid");
+        assert_eq!(after_invalid.meal_colors, expected);
+
+        db.set_setting_raw(KV_MEAL_COLORS_JSON, "{invalid-json")
+            .expect("seed corrupt json");
+        assert_eq!(
+            resolve_meal_colors(&db).expect("fallback on corrupt json"),
+            MealColors::default()
+        );
+
+        db.set_setting_raw(
+            KV_MEAL_COLORS_JSON,
+            r##"{"breakfast":"not-hex","lunch":"#FCBA58","dinner":"#DA4B52","snack":"#7B1760"}"##,
+        )
+        .expect("seed invalid stored color");
+        assert_eq!(
+            resolve_meal_colors(&db).expect("fallback on invalid stored color"),
+            MealColors::default()
+        );
     }
 }

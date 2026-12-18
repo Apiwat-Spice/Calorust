@@ -265,6 +265,26 @@ pub struct TdeeResult {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct MealColors {
+    pub breakfast: String,
+    pub lunch: String,
+    pub dinner: String,
+    pub snack: String,
+}
+
+impl Default for MealColors {
+    fn default() -> Self {
+        Self {
+            breakfast: "#9EDBED".to_string(),
+            lunch: "#FCBA58".to_string(),
+            dinner: "#DA4B52".to_string(),
+            snack: "#7B1760".to_string(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AppSettings {
     pub gemini_api_key_masked: String,
     pub has_api_key: bool,
@@ -272,6 +292,7 @@ pub struct AppSettings {
     pub gemini_model: String,
     pub theme: String,
     pub language: String,
+    pub meal_colors: MealColors,
 }
 
 #[derive(Debug, Error)]

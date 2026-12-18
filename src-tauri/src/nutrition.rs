@@ -14,10 +14,11 @@ pub fn evaluate_goal_status(log_count: i64, total_calories: f64, goal_calories: 
         };
     }
 
+    const RATIO_EPSILON: f64 = 1e-9;
     let ratio = total_calories / goal_calories;
-    if ratio < 0.90 {
+    if ratio + RATIO_EPSILON < 0.90 {
         GoalStatus::Under
-    } else if ratio <= 1.10 {
+    } else if ratio <= 1.10 + RATIO_EPSILON {
         GoalStatus::OnTarget
     } else {
         GoalStatus::Over
@@ -110,6 +111,22 @@ mod tests {
             GoalStatus::OnTarget
         );
         assert_eq!(evaluate_goal_status(4, 2201.0, 2000.0), GoalStatus::Over);
+        assert_eq!(
+            evaluate_goal_status(3, 3112.0 * 0.90, 3112.0),
+            GoalStatus::OnTarget
+        );
+        assert_eq!(
+            evaluate_goal_status(3, 3112.0 * 1.10, 3112.0),
+            GoalStatus::OnTarget
+        );
+        assert_eq!(
+            evaluate_goal_status(3, 3112.0 * 0.90 - 0.1, 3112.0),
+            GoalStatus::Under
+        );
+        assert_eq!(
+            evaluate_goal_status(3, 3112.0 * 1.10 + 0.1, 3112.0),
+            GoalStatus::Over
+        );
     }
 
     #[test]
