@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   BookOpen,
   Check,
+  ChevronLeft,
+  ChevronRight,
   FolderPlus,
   Loader2,
   Pencil,
@@ -87,6 +89,24 @@ export function PresetsView({
   const [deletingCatId, setDeletingCatId] = useState<number | null>(null);
   const [categoryError, setCategoryError] = useState<string | null>(null);
 
+  const categoryBarRef = useRef<HTMLDivElement | null>(null);
+  const categoryDragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startScrollLeft: number;
+    dragging: boolean;
+  } | null>(null);
+  const suppressCategoryClickRef = useRef(false);
+  const [canScrollLeft, setCanScrollLeft] = useState(false);
+  const [canScrollRight, setCanScrollRight] = useState(false);
+
+  const updateCategoryScrollState = useCallback(() => {
+    const el = categoryBarRef.current;
+    if (!el) return;
+    setCanScrollLeft(el.scrollLeft > 2);
+    setCanScrollRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 2);
+  }, []);
+
   const loadData = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -129,6 +149,88 @@ export function PresetsView({
       ),
     [presets, categoryById],
   );
+
+  useEffect(() => {
+    const el = categoryBarRef.current;
+    if (!el) return;
+
+    updateCategoryScrollState();
+
+    const observer =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(() => updateCategoryScrollState())
+        : null;
+    observer?.observe(el);
+
+    function handleWheel(e: WheelEvent) {
+      if (!el || el.scrollWidth <= el.clientWidth) return;
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+        e.preventDefault();
+        el.scrollLeft += e.deltaY;
+      }
+    }
+
+    el.addEventListener("wheel", handleWheel, { passive: false });
+    return () => {
+      observer?.disconnect();
+      el.removeEventListener("wheel", handleWheel);
+    };
+  }, [updateCategoryScrollState]);
+
+  useEffect(() => {
+    const rafId = window.requestAnimationFrame(updateCategoryScrollState);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [categories, hasUncategorized, lang, updateCategoryScrollState]);
+
+  function handleCategoryPointerDown(e: React.PointerEvent<HTMLDivElement>) {
+    if (e.pointerType !== "mouse" || e.button !== 0) return;
+    categoryDragRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startScrollLeft: e.currentTarget.scrollLeft,
+      dragging: false,
+    };
+  }
+
+  function handleCategoryPointerMove(e: React.PointerEvent<HTMLDivElement>) {
+    const drag = categoryDragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    const dx = e.clientX - drag.startX;
+    if (!drag.dragging && Math.abs(dx) > 5) {
+      drag.dragging = true;
+      suppressCategoryClickRef.current = true;
+      e.currentTarget.setPointerCapture(drag.pointerId);
+    }
+    if (drag.dragging) {
+      e.currentTarget.scrollLeft = drag.startScrollLeft - dx;
+    }
+  }
+
+  function handleCategoryPointerEnd(e: React.PointerEvent<HTMLDivElement>) {
+    const drag = categoryDragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    if (drag.dragging) {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+      window.setTimeout(() => {
+        suppressCategoryClickRef.current = false;
+      }, 0);
+    }
+    categoryDragRef.current = null;
+  }
+
+  function handleCategoryClickCapture(e: React.MouseEvent<HTMLDivElement>) {
+    if (suppressCategoryClickRef.current) {
+      e.preventDefault();
+      e.stopPropagation();
+      suppressCategoryClickRef.current = false;
+    }
+  }
+
+  function scrollCategoryBar(delta: number) {
+    categoryBarRef.current?.scrollBy({ left: delta, behavior: "smooth" });
+  }
 
   const filteredPresets = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -284,64 +386,101 @@ export function PresetsView({
         </div>
 
         {/* Horizontal Category Chips */}
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-          <button
-            type="button"
-            onClick={() => setFilter({ kind: "all" })}
-            className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition-colors ${
-              filter.kind === "all"
-                ? "bg-emerald-500 text-white shadow-xs"
-                : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:border-emerald-400"
-            }`}
-          >
-            {t.presetsView.allCategory}
-          </button>
-
-          {categories.map((cat) => {
-            const active = filter.kind === "category" && filter.id === cat.id;
-            return (
+        <div className="relative flex items-center">
+          {canScrollLeft && (
+            <div className="absolute left-0 top-0 bottom-0.5 z-10 flex items-center pr-3 bg-gradient-to-r from-slate-50 via-slate-50/90 to-transparent dark:from-slate-950 dark:via-slate-950/90 pointer-events-none">
               <button
-                key={cat.id}
                 type="button"
-                onClick={() => setFilter({ kind: "category", id: cat.id })}
-                className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition-colors ${
-                  active
-                    ? "bg-emerald-500 text-white shadow-xs"
-                    : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:border-emerald-400"
-                }`}
+                onClick={() => scrollCategoryBar(-160)}
+                aria-label={t.presetsView.scrollLeft}
+                className="pointer-events-auto w-7 h-7 rounded-full flex items-center justify-center bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 shadow-xs hover:text-emerald-600 dark:hover:text-emerald-400 active:scale-95 transition-all"
               >
-                <PresetIcon name={cat.icon} className="w-3.5 h-3.5" />
-                <span>{categoryLabel(cat)}</span>
+                <ChevronLeft className="w-4 h-4" />
               </button>
-            );
-          })}
+            </div>
+          )}
 
-          {hasUncategorized && (
+          <div
+            ref={categoryBarRef}
+            onScroll={updateCategoryScrollState}
+            onPointerDown={handleCategoryPointerDown}
+            onPointerMove={handleCategoryPointerMove}
+            onPointerUp={handleCategoryPointerEnd}
+            onPointerCancel={handleCategoryPointerEnd}
+            onClickCapture={handleCategoryClickCapture}
+            className="flex items-center gap-1.5 w-full overflow-x-auto no-scrollbar pb-0.5 touch-pan-x select-none cursor-grab active:cursor-grabbing"
+          >
             <button
               type="button"
-              onClick={() => setFilter({ kind: "other" })}
+              onClick={() => setFilter({ kind: "all" })}
               className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition-colors ${
-                filter.kind === "other"
+                filter.kind === "all"
                   ? "bg-emerald-500 text-white shadow-xs"
                   : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:border-emerald-400"
               }`}
             >
-              {t.presetsView.otherCategory}
+              {t.presetsView.allCategory}
             </button>
-          )}
 
-          <button
-            type="button"
-            onClick={() => {
-              setCategoryError(null);
-              setConfirmDeleteCatId(null);
-              setCategoryModalOpen(true);
-            }}
-            className="shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-semibold bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-500/30 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 transition-colors"
-          >
-            <FolderPlus className="w-3.5 h-3.5" />
-            <span>+ {t.presetsView.addCategory}</span>
-          </button>
+            {categories.map((cat) => {
+              const active = filter.kind === "category" && filter.id === cat.id;
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => setFilter({ kind: "category", id: cat.id })}
+                  className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition-colors ${
+                    active
+                      ? "bg-emerald-500 text-white shadow-xs"
+                      : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:border-emerald-400"
+                  }`}
+                >
+                  <PresetIcon name={cat.icon} className="w-3.5 h-3.5" />
+                  <span>{categoryLabel(cat)}</span>
+                </button>
+              );
+            })}
+
+            {hasUncategorized && (
+              <button
+                type="button"
+                onClick={() => setFilter({ kind: "other" })}
+                className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition-colors ${
+                  filter.kind === "other"
+                    ? "bg-emerald-500 text-white shadow-xs"
+                    : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:border-emerald-400"
+                }`}
+              >
+                {t.presetsView.otherCategory}
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                setCategoryError(null);
+                setConfirmDeleteCatId(null);
+                setCategoryModalOpen(true);
+              }}
+              className="shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-semibold bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-500/30 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 transition-colors"
+            >
+              <FolderPlus className="w-3.5 h-3.5" />
+              <span>+ {t.presetsView.addCategory}</span>
+            </button>
+          </div>
+
+          {canScrollRight && (
+            <div className="absolute right-0 top-0 bottom-0.5 z-10 flex items-center pl-3 bg-gradient-to-l from-slate-50 via-slate-50/90 to-transparent dark:from-slate-950 dark:via-slate-950/90 pointer-events-none">
+              <button
+                type="button"
+                onClick={() => scrollCategoryBar(160)}
+                aria-label={t.presetsView.scrollRight}
+                className="pointer-events-auto w-7 h-7 rounded-full flex items-center justify-center bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 shadow-xs hover:text-emerald-600 dark:hover:text-emerald-400 active:scale-95 transition-all"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+          )}
         </div>
       </header>
 

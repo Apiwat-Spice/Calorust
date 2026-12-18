@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   Camera,
   Check,
+  Crop,
   ImagePlus,
   Loader2,
   Sparkles,
@@ -23,6 +24,7 @@ import type {
   PresetCategory,
 } from "../types";
 import { readAndCompressImage } from "../utils/image";
+import { ImageCropModal } from "./ImageCropModal";
 import { IconPicker, type PresetIconId } from "./PresetIcon";
 
 interface PresetFormModalProps {
@@ -96,6 +98,7 @@ export function PresetFormModal({
   const [aiState, setAiState] = useState<AiActionState>({ kind: "idle" });
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [cropOpen, setCropOpen] = useState(false);
 
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
@@ -312,8 +315,8 @@ export function PresetFormModal({
             </span>
 
             {photo.kind !== "none" ? (
-              <div className="space-y-2">
-                <div className="relative rounded-2xl overflow-hidden bg-slate-100 dark:bg-slate-800 h-40 border border-slate-200/80 dark:border-slate-700/80 flex items-center justify-center">
+              <div className="space-y-2.5">
+                <div className="relative w-44 h-44 mx-auto rounded-2xl overflow-hidden bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700/80 flex items-center justify-center shadow-xs">
                   {photoPreviewUrl ? (
                     <img
                       src={photoPreviewUrl}
@@ -322,6 +325,17 @@ export function PresetFormModal({
                     />
                   ) : (
                     <Loader2 className="w-5 h-5 animate-spin text-slate-400" />
+                  )}
+                  {photoPreviewUrl && !saving && !aiBusy && (
+                    <button
+                      type="button"
+                      onClick={() => setCropOpen(true)}
+                      aria-label={t.cropModal.cropButton}
+                      className="absolute top-2 right-2 inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-slate-900/75 hover:bg-slate-900/90 active:scale-95 text-white text-[11px] font-semibold backdrop-blur-xs shadow-sm transition-all"
+                    >
+                      <Crop className="w-3.5 h-3.5" />
+                      <span>{t.cropModal.cropButton}</span>
+                    </button>
                   )}
                 </div>
 
@@ -647,6 +661,20 @@ export function PresetFormModal({
           </button>
         </form>
       </div>
+
+      {cropOpen && photoPreviewUrl && (
+        <ImageCropModal
+          imageUrl={photoPreviewUrl}
+          onCancel={() => setCropOpen(false)}
+          onApply={(croppedUrl) => {
+            setPhoto({ kind: "new", dataUrl: croppedUrl });
+            setAiState((prev) =>
+              prev.kind === "error" ? { kind: "idle" } : prev,
+            );
+            setCropOpen(false);
+          }}
+        />
+      )}
     </div>
   );
 }

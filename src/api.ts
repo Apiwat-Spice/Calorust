@@ -8,6 +8,7 @@ import type {
   FoodPreset,
   GeminiAnalysisResult,
   GeminiQuotaInfo,
+  MealColors,
   MealType,
   PresetCategory,
   SaveFoodLogInput,
@@ -100,12 +101,14 @@ export function saveSettings(params: {
   geminiModel: string | null;
   theme: string | null;
   language?: string | null;
+  mealColors?: MealColors | null;
 }): Promise<AppSettings> {
   return invoke<AppSettings>("save_settings", {
     geminiApiKey: params.geminiApiKey,
     geminiModel: params.geminiModel,
     theme: params.theme,
     language: params.language ?? null,
+    mealColors: params.mealColors ?? null,
   });
 }
 

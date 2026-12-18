@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   BookOpen,
   CalendarDays,
@@ -24,15 +24,17 @@ import { PresetsView } from "./components/PresetsView";
 import { SettingsView } from "./components/SettingsView";
 import { TodayView } from "./components/TodayView";
 import { I18nProvider, useI18n } from "./i18n";
-import type {
-  ActiveTab,
-  AppSettings,
-  DayDetail,
-  DaySummary,
-  FoodLog,
-  Language,
-  ResolvedTheme,
-  ThemeMode,
+import {
+  DEFAULT_MEAL_COLORS,
+  type ActiveTab,
+  type AppSettings,
+  type DayDetail,
+  type DaySummary,
+  type FoodLog,
+  type Language,
+  type MealColors,
+  type ResolvedTheme,
+  type ThemeMode,
 } from "./types";
 import { getWeekDates, todayIso } from "./utils/date";
 
@@ -70,18 +72,22 @@ function nextCycleTheme(current: ResolvedTheme): ThemeMode {
 interface AppShellProps {
   settings: AppSettings | null;
   resolvedTheme: ResolvedTheme;
+  mealColors: MealColors;
   onSettingsUpdated: (next: AppSettings) => void;
   onLanguageChange: (lang: Language) => void;
   onThemeChange: (theme: ThemeMode) => void;
+  onMealColorsChange: (next: MealColors) => void;
   onCycleTheme: () => void;
 }
 
 function AppShell({
   settings,
   resolvedTheme,
+  mealColors,
   onSettingsUpdated,
   onLanguageChange,
   onThemeChange,
+  onMealColorsChange,
   onCycleTheme,
 }: AppShellProps) {
   const { t } = useI18n();
@@ -142,6 +148,7 @@ function AppShell({
             loading={loadingDay}
             error={dayError}
             resolvedTheme={resolvedTheme}
+            mealColors={mealColors}
             onCycleTheme={onCycleTheme}
             onAddFood={() => setModal({ kind: "create", date: selectedDate })}
             onEditFood={(log) => setModal({ kind: "edit", log })}
@@ -153,6 +160,7 @@ function AppShell({
           <CalendarView
             selectedDate={selectedDate}
             refreshKey={refreshKey}
+            mealColors={mealColors}
             onJumpToDate={(date) => {
               setSelectedDate(date);
               setActiveTab("today");
@@ -199,9 +207,11 @@ function AppShell({
         {activeTab === "settings" && (
           <SettingsView
             settings={settings}
+            mealColors={mealColors}
             onSettingsUpdated={onSettingsUpdated}
             onLanguageChange={onLanguageChange}
             onThemeChange={onThemeChange}
+            onMealColorsChange={onMealColorsChange}
             onGoalUpdated={triggerRefresh}
           />
         )}
@@ -303,6 +313,10 @@ export function App() {
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [themeOverride, setThemeOverride] = useState<ThemeMode | null>(null);
   const [langOverride, setLangOverride] = useState<Language | null>(null);
+  const [mealColorsOverride, setMealColorsOverride] =
+    useState<MealColors | null>(null);
+  const mealColorSaveTimerRef = useRef<number | null>(null);
+  const mealColorSeqRef = useRef(0);
   const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>(() =>
     resolveTheme("system"),
   );
@@ -316,6 +330,7 @@ export function App() {
           setSettings(s);
           setThemeOverride(null);
           setLangOverride(null);
+          setMealColorsOverride(null);
         }
       })
       .catch(() => {
@@ -326,8 +341,20 @@ export function App() {
     };
   }, []);
 
+  useEffect(() => {
+    return () => {
+      if (mealColorSaveTimerRef.current !== null) {
+        window.clearTimeout(mealColorSaveTimerRef.current);
+      }
+    };
+  }, []);
+
   const themeMode: ThemeMode = themeOverride ?? settings?.theme ?? "system";
   const language: Language = langOverride ?? settings?.language ?? "th";
+  const mealColors: MealColors = mealColorsOverride ?? {
+    ...DEFAULT_MEAL_COLORS,
+    ...settings?.mealColors,
+  };
 
   // Sync HTML classes (`dark` / `latte`) & `lang` attribute
   useEffect(() => {
@@ -387,6 +414,32 @@ export function App() {
     }
   }
 
+  function handleMealColorsChange(nextColors: MealColors) {
+    setMealColorsOverride(nextColors);
+    if (mealColorSaveTimerRef.current !== null) {
+      window.clearTimeout(mealColorSaveTimerRef.current);
+    }
+    const seq = ++mealColorSeqRef.current;
+    mealColorSaveTimerRef.current = window.setTimeout(() => {
+      mealColorSaveTimerRef.current = null;
+      void saveSettings({
+        geminiApiKey: null,
+        geminiModel: null,
+        theme: null,
+        language: null,
+        mealColors: nextColors,
+      })
+        .then((updated) => {
+          if (mealColorSeqRef.current !== seq) return;
+          setSettings(updated);
+          setMealColorsOverride(null);
+        })
+        .catch(() => {
+          // Keep optimistic mealColors override
+        });
+    }, 200);
+  }
+
   return (
     <I18nProvider language={language}>
       <AppShell
@@ -396,17 +449,21 @@ export function App() {
                 ...settings,
                 theme: themeMode,
                 language,
+                mealColors,
               }
             : null
         }
         resolvedTheme={resolvedTheme}
+        mealColors={mealColors}
         onSettingsUpdated={(next) => {
           setSettings(next);
           setThemeOverride(null);
           setLangOverride(null);
+          setMealColorsOverride(null);
         }}
         onLanguageChange={handleLanguageChange}
         onThemeChange={handleThemeChange}
+        onMealColorsChange={handleMealColorsChange}
         onCycleTheme={handleCycleTheme}
       />
     </I18nProvider>

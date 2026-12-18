@@ -119,6 +119,20 @@ export type ResolvedTheme = "light" | "latte" | "dark";
 
 export type Language = "th" | "en";
 
+export interface MealColors {
+  breakfast: string;
+  lunch: string;
+  dinner: string;
+  snack: string;
+}
+
+export const DEFAULT_MEAL_COLORS: MealColors = {
+  breakfast: "#9EDBED",
+  lunch: "#FCBA58",
+  dinner: "#DA4B52",
+  snack: "#7B1760",
+};
+
 export interface AppSettings {
   geminiApiKeyMasked: string;
   hasApiKey: boolean;
@@ -126,6 +140,7 @@ export interface AppSettings {
   geminiModel: string;
   theme: ThemeMode;
   language: Language;
+  mealColors: MealColors;
 }
 
 export interface PresetCategory {
