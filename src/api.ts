@@ -113,7 +113,6 @@ export function saveSettings(params: {
   theme: string | null;
   language?: string | null;
   mealColors?: MealColors | null;
-  githubToken?: string | null;
 }): Promise<AppSettings> {
   return invoke<AppSettings>("save_settings", {
     geminiApiKey: params.geminiApiKey,
@@ -121,7 +120,6 @@ export function saveSettings(params: {
     theme: params.theme,
     language: params.language ?? null,
     mealColors: params.mealColors ?? null,
-    githubToken: params.githubToken ?? null,
   });
 }
 
