@@ -2,7 +2,7 @@ use crate::models::{
     AppError, DailyGoal, DayDetail, DaySummary, FoodLog, FoodPreset, MealType, PresetCategory,
     SaveFoodLogInput, SaveFoodPresetInput, SavePresetCategoryInput,
 };
-use crate::nutrition::evaluate_goal_status_with_range;
+use crate::nutrition::evaluate_day_goal_status;
 use chrono::{Duration, NaiveDate, Utc};
 use rusqlite::{params, params_from_iter, types::Value as SqlValue, Connection, OptionalExtension};
 use std::collections::HashMap;
@@ -17,6 +17,7 @@ pub const KV_GEMINI_MODEL: &str = "gemini_model";
 pub const KV_THEME: &str = "theme";
 pub const KV_LANGUAGE: &str = "language";
 pub const KV_MEAL_COLORS_JSON: &str = "meal_colors_json";
+pub const KV_GITHUB_TOKEN: &str = "github_token";
 const KV_PRESET_CATEGORIES_SEEDED: &str = "preset_categories_seeded";
 
 pub const DEFAULT_GEMINI_MODEL: &str = "gemini-3.5-flash-lite";
@@ -228,6 +229,7 @@ impl Database {
             fat_g: goal.fat_g.round(),
             target_min_pct: goal.target_min_pct,
             target_max_pct: goal.target_max_pct,
+            primary_metric: goal.primary_metric,
         };
         let json = serde_json::to_string(&normalized)?;
         self.set_setting_raw(KV_GOAL_JSON, &json)?;
@@ -351,12 +353,13 @@ impl Database {
         }
 
         let log_count = logs.len() as i64;
-        let status = evaluate_goal_status_with_range(
+        let status = evaluate_day_goal_status(
             log_count,
             total_calories,
-            goal.calories,
-            goal.target_min_pct,
-            goal.target_max_pct,
+            total_carbs_g,
+            total_protein_g,
+            total_fat_g,
+            &goal,
         );
 
         Ok(DayDetail {
@@ -427,13 +430,7 @@ impl Database {
                 .get(&date_str)
                 .copied()
                 .unwrap_or((0.0, 0.0, 0.0, 0.0, 0));
-            let status = evaluate_goal_status_with_range(
-                cnt,
-                cal,
-                goal.calories,
-                goal.target_min_pct,
-                goal.target_max_pct,
-            );
+            let status = evaluate_day_goal_status(cnt, cal, c, p, f, &goal);
             summaries.push(DaySummary {
                 date: date_str,
                 total_calories: cal,
@@ -993,7 +990,7 @@ fn row_to_food_log(row: &rusqlite::Row<'_>) -> rusqlite::Result<FoodLog> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::GoalStatus;
+    use crate::models::{GoalStatus, PrimaryGoalMetric};
 
     fn sample_input(date: &str, name: &str, calories: f64) -> SaveFoodLogInput {
         SaveFoodLogInput {
@@ -1082,6 +1079,7 @@ mod tests {
             fat_g: 58.0,
             target_min_pct: 85,
             target_max_pct: 115,
+            primary_metric: PrimaryGoalMetric::Protein,
         };
         db.update_goal(&new_goal).expect("update goal");
         assert_eq!(db.get_goal().expect("saved goal"), new_goal);

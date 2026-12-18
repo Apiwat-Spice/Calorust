@@ -1,19 +1,26 @@
 use crate::db::{
     Database, DEFAULT_GEMINI_MODEL, DEFAULT_LANGUAGE, DEFAULT_THEME, KV_GEMINI_API_KEY,
-    KV_GEMINI_MODEL, KV_LANGUAGE, KV_MEAL_COLORS_JSON, KV_THEME,
+    KV_GEMINI_MODEL, KV_GITHUB_TOKEN, KV_LANGUAGE, KV_MEAL_COLORS_JSON, KV_THEME,
 };
 use crate::gemini;
 use crate::images;
 use crate::models::{
-    AppError, AppSettings, DailyGoal, DayDetail, DaySummary, FoodLog, FoodPreset,
+    AppError, AppSettings, AppUpdateInfo, DailyGoal, DayDetail, DaySummary, FoodLog, FoodPreset,
     GeminiAnalysisResult, GeminiQuotaInfo, MealColors, MealType, PresetCategory, SaveFoodLogInput,
     SaveFoodPresetInput, SavePresetCategoryInput, TdeeInput, TdeeResult,
 };
 use crate::nutrition;
+use reqwest::{Client, StatusCode};
+use serde::Deserialize;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 use tauri::State;
 
 const GEMINI_USAGE_DASHBOARD_URL: &str = "https://aistudio.google.com/usage";
+const GITHUB_RELEASES_API_URL: &str =
+    "https://api.github.com/repos/Apiwat-Spice/Calorust/releases/latest";
+const GITHUB_RELEASES_PAGE_URL: &str = "https://github.com/Apiwat-Spice/Calorust/releases";
+const UPDATE_REQUEST_TIMEOUT_SECS: u64 = 15;
 
 pub struct AppState {
     pub db: Database,
@@ -237,6 +244,10 @@ fn build_app_settings(db: &Database) -> Result<AppSettings, AppError> {
         .unwrap_or_else(|| DEFAULT_THEME.to_string());
     let language = resolve_language(db)?;
     let meal_colors = resolve_meal_colors(db)?;
+    let has_github_token = db
+        .get_setting_raw(KV_GITHUB_TOKEN)?
+        .map(|s| !s.trim().is_empty())
+        .unwrap_or(false);
 
     Ok(AppSettings {
         gemini_api_key_masked: masked,
@@ -246,6 +257,8 @@ fn build_app_settings(db: &Database) -> Result<AppSettings, AppError> {
         theme,
         language,
         meal_colors,
+        app_version: env!("CARGO_PKG_VERSION").to_string(),
+        has_github_token,
     })
 }
 
@@ -616,6 +629,268 @@ pub async fn check_gemini_quota(
     })
 }
 
+fn validate_external_url(raw: &str) -> Result<&str, AppError> {
+    let trimmed = raw.trim();
+    let rest = trimmed
+        .strip_prefix("https://")
+        .or_else(|| trimmed.strip_prefix("http://"));
+    let has_valid_scheme_and_host = matches!(rest, Some(r) if !r.is_empty());
+    if !has_valid_scheme_and_host || trimmed.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return Err(AppError::Validation(
+            "URL ต้องขึ้นต้นด้วย https:// หรือ http:// และไม่มีช่องว่างหรืออักขระควบคุม".to_string(),
+        ));
+    }
+    Ok(trimmed)
+}
+
+#[cfg(target_os = "windows")]
+fn launch_external_url(trimmed: &str) -> Result<(), AppError> {
+    std::process::Command::new("rundll32")
+        .args(["url.dll,FileProtocolHandler", trimmed])
+        .spawn()
+        .map_err(|e| AppError::Io(format!("ไม่สามารถเปิดเบราว์เซอร์ได้: {e}")))?;
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn launch_external_url(trimmed: &str) -> Result<(), AppError> {
+    std::process::Command::new("open")
+        .arg(trimmed)
+        .spawn()
+        .map_err(|e| AppError::Io(format!("ไม่สามารถเปิดเบราว์เซอร์ได้: {e}")))?;
+    Ok(())
+}
+
+#[cfg(all(unix, not(target_os = "macos"), not(target_os = "android")))]
+fn launch_external_url(trimmed: &str) -> Result<(), AppError> {
+    std::process::Command::new("xdg-open")
+        .arg(trimmed)
+        .spawn()
+        .map_err(|e| AppError::Io(format!("ไม่สามารถเปิดเบราว์เซอร์ได้: {e}")))?;
+    Ok(())
+}
+
+#[cfg(target_os = "android")]
+fn launch_external_url(_trimmed: &str) -> Result<(), AppError> {
+    Err(AppError::Io("กรุณาเปิดลิงก์ผ่าน Android bridge".to_string()))
+}
+
+#[cfg(not(any(target_os = "windows", unix)))]
+fn launch_external_url(_trimmed: &str) -> Result<(), AppError> {
+    Err(AppError::Io(
+        "ไม่รองรับการเปิดเบราว์เซอร์บนระบบปฏิบัติการนี้".to_string(),
+    ))
+}
+
+#[tauri::command]
+pub fn open_external_url(url: String) -> Result<(), AppError> {
+    let trimmed = validate_external_url(&url)?;
+    launch_external_url(trimmed)
+}
+
+#[derive(Debug, Deserialize)]
+struct GithubReleaseAsset {
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    browser_download_url: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct GithubReleaseResponse {
+    #[serde(default)]
+    tag_name: String,
+    body: Option<String>,
+    html_url: Option<String>,
+    #[serde(default)]
+    assets: Vec<GithubReleaseAsset>,
+}
+
+fn parse_version_tuple(raw: &str) -> Option<(u64, u64, u64)> {
+    let trimmed = raw.trim();
+    let stripped = trimmed
+        .strip_prefix('v')
+        .or_else(|| trimmed.strip_prefix('V'))
+        .unwrap_or(trimmed);
+    let core = stripped.split(['-', '+']).next().unwrap_or("");
+    if core.is_empty() {
+        return None;
+    }
+
+    let mut parts = core.split('.');
+    let major = parts.next()?.parse::<u64>().ok()?;
+    let minor = match parts.next() {
+        Some(seg) => seg.parse::<u64>().ok()?,
+        None => 0,
+    };
+    let patch = match parts.next() {
+        Some(seg) => seg.parse::<u64>().ok()?,
+        None => 0,
+    };
+    if parts.next().is_some() {
+        return None;
+    }
+
+    Some((major, minor, patch))
+}
+
+fn is_newer_version(latest: &str, current: &str) -> bool {
+    match (parse_version_tuple(latest), parse_version_tuple(current)) {
+        (Some(latest_v), Some(current_v)) => latest_v > current_v,
+        _ => false,
+    }
+}
+
+fn pick_release_download_url(
+    assets: &[GithubReleaseAsset],
+    html_url: Option<&str>,
+    is_android: bool,
+    is_windows: bool,
+) -> String {
+    let matched_asset = if is_android {
+        assets.iter().find(|a| {
+            !a.browser_download_url.trim().is_empty()
+                && a.name.to_ascii_lowercase().ends_with(".apk")
+        })
+    } else if is_windows {
+        assets.iter().find(|a| {
+            let lower = a.name.to_ascii_lowercase();
+            !a.browser_download_url.trim().is_empty()
+                && (lower.ends_with(".zip") || lower.ends_with(".exe"))
+        })
+    } else {
+        None
+    };
+
+    if let Some(asset) = matched_asset {
+        return asset.browser_download_url.trim().to_string();
+    }
+
+    html_url
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(GITHUB_RELEASES_PAGE_URL)
+        .to_string()
+}
+
+fn resolve_and_persist_github_token(
+    db: &Database,
+    github_token_override: Option<String>,
+) -> Result<Option<String>, AppError> {
+    match github_token_override {
+        Some(raw) => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                db.delete_setting_raw(KV_GITHUB_TOKEN)?;
+                Ok(None)
+            } else {
+                db.set_setting_raw(KV_GITHUB_TOKEN, trimmed)?;
+                Ok(Some(trimmed.to_string()))
+            }
+        }
+        None => Ok(db
+            .get_setting_raw(KV_GITHUB_TOKEN)?
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())),
+    }
+}
+
+#[tauri::command]
+pub async fn check_app_update(
+    state: State<'_, AppState>,
+    github_token_override: Option<String>,
+) -> Result<AppUpdateInfo, AppError> {
+    let current_version = env!("CARGO_PKG_VERSION").to_string();
+    let token = resolve_and_persist_github_token(&state.db, github_token_override)?;
+
+    let client = Client::builder()
+        .timeout(Duration::from_secs(UPDATE_REQUEST_TIMEOUT_SECS))
+        .build()
+        .map_err(|e| AppError::Io(format!("ไม่สามารถสร้างการเชื่อมต่อเครือข่ายได้: {e}")))?;
+
+    let mut req = client
+        .get(GITHUB_RELEASES_API_URL)
+        .header("User-Agent", format!("Calorust/{current_version}"))
+        .header("Accept", "application/vnd.github+json");
+
+    if let Some(tok) = token {
+        req = req.header("Authorization", format!("Bearer {tok}"));
+    }
+
+    let resp = req.send().await.map_err(|e| {
+        if e.is_timeout() {
+            AppError::Io("หมดเวลาเชื่อมต่อ GitHub เพื่อตรวจสอบอัปเดต กรุณาลองใหม่อีกครั้ง".to_string())
+        } else {
+            AppError::Io(format!("ไม่สามารถเชื่อมต่อ GitHub ได้: {e}"))
+        }
+    })?;
+
+    let status_code = resp.status();
+    if matches!(
+        status_code,
+        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN | StatusCode::NOT_FOUND
+    ) {
+        return Ok(AppUpdateInfo {
+            current_version,
+            status: "privateRepo".to_string(),
+            latest_version: None,
+            release_notes: None,
+            download_url: Some(GITHUB_RELEASES_PAGE_URL.to_string()),
+            releases_page_url: GITHUB_RELEASES_PAGE_URL.to_string(),
+        });
+    }
+
+    if !status_code.is_success() {
+        return Err(AppError::Io(format!(
+            "GitHub ตอบกลับสถานะ {} ไม่สามารถตรวจสอบอัปเดตได้",
+            status_code.as_u16()
+        )));
+    }
+
+    let release: GithubReleaseResponse = resp
+        .json()
+        .await
+        .map_err(|e| AppError::Io(format!("ไม่สามารถอ่านข้อมูลเวอร์ชันจาก GitHub ได้: {e}")))?;
+
+    let trimmed_tag = release.tag_name.trim();
+    let latest_version = if trimmed_tag.is_empty() {
+        None
+    } else {
+        Some(
+            trimmed_tag
+                .strip_prefix('v')
+                .or_else(|| trimmed_tag.strip_prefix('V'))
+                .unwrap_or(trimmed_tag)
+                .to_string(),
+        )
+    };
+    let release_notes = release
+        .body
+        .map(|b| b.trim().to_string())
+        .filter(|b| !b.is_empty());
+    let download_url = pick_release_download_url(
+        &release.assets,
+        release.html_url.as_deref(),
+        cfg!(target_os = "android"),
+        cfg!(target_os = "windows"),
+    );
+    let status = if is_newer_version(trimmed_tag, &current_version) {
+        "updateAvailable"
+    } else {
+        "upToDate"
+    }
+    .to_string();
+
+    Ok(AppUpdateInfo {
+        current_version,
+        status,
+        latest_version,
+        release_notes,
+        download_url: Some(download_url),
+        releases_page_url: GITHUB_RELEASES_PAGE_URL.to_string(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -645,12 +920,17 @@ mod tests {
         let defaults = build_app_settings(&db).expect("defaults");
         assert_eq!(defaults.theme, DEFAULT_THEME);
         assert_eq!(defaults.language, "th");
+        assert_eq!(defaults.app_version, env!("CARGO_PKG_VERSION"));
+        assert!(!defaults.has_github_token);
 
         db.set_setting_raw(KV_THEME, "latte").expect("set latte");
         db.set_setting_raw(KV_LANGUAGE, "en").expect("set en");
+        db.set_setting_raw(KV_GITHUB_TOKEN, "ghp_test123")
+            .expect("set github token");
         let updated = build_app_settings(&db).expect("updated");
         assert_eq!(updated.theme, "latte");
         assert_eq!(updated.language, "en");
+        assert!(updated.has_github_token);
     }
 
     #[test]
@@ -760,6 +1040,109 @@ mod tests {
         assert_eq!(
             resolve_meal_colors(&db).expect("fallback on invalid stored color"),
             MealColors::default()
+        );
+    }
+
+    #[test]
+    fn version_tuple_parsing_and_comparison() {
+        assert_eq!(parse_version_tuple("0.1.0"), Some((0, 1, 0)));
+        assert_eq!(parse_version_tuple("v0.2"), Some((0, 2, 0)));
+        assert_eq!(parse_version_tuple("V1.2.3"), Some((1, 2, 3)));
+        assert_eq!(parse_version_tuple("v2"), Some((2, 0, 0)));
+        assert_eq!(parse_version_tuple(" v0.3.1-rc.1 "), Some((0, 3, 1)));
+        assert_eq!(parse_version_tuple(""), None);
+        assert_eq!(parse_version_tuple("v"), None);
+        assert_eq!(parse_version_tuple("1.2.3.4"), None);
+        assert_eq!(parse_version_tuple("v1.a.0"), None);
+
+        assert!(is_newer_version("v0.2.0", "0.1.0"));
+        assert!(is_newer_version("v0.10.0", "0.2.0"));
+        assert!(is_newer_version("v0.2", "0.1.9"));
+        assert!(!is_newer_version("v0.1.0", "0.1.0"));
+        assert!(!is_newer_version("v0.0.9", "0.1.0"));
+        assert!(!is_newer_version("invalid", "0.1.0"));
+    }
+
+    #[test]
+    fn external_url_validation_accepts_http_https_and_rejects_unsafe_urls() {
+        assert_eq!(
+            validate_external_url(" https://github.com/Apiwat-Spice/Calorust/releases ")
+                .expect("valid https"),
+            "https://github.com/Apiwat-Spice/Calorust/releases"
+        );
+        assert_eq!(
+            validate_external_url("http://example.com/path?a=1").expect("valid http"),
+            "http://example.com/path?a=1"
+        );
+
+        for bad in [
+            "",
+            "   ",
+            "https://",
+            "http://",
+            "javascript:alert(1)",
+            "file:///C:/Windows/System32/calc.exe",
+            "https://example.com/has space",
+            "https://example.com/line\nbreak",
+            "https://example.com/tab\there",
+        ] {
+            assert!(
+                matches!(validate_external_url(bad), Err(AppError::Validation(_))),
+                "expected validation error for {bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn github_token_persistence_and_release_asset_selection() {
+        let db = Database::open_in_memory().expect("in-memory db");
+        assert_eq!(
+            resolve_and_persist_github_token(&db, None).expect("empty"),
+            None
+        );
+        assert_eq!(
+            resolve_and_persist_github_token(&db, Some("  ghp_secret  ".to_string()))
+                .expect("save token"),
+            Some("ghp_secret".to_string())
+        );
+        assert_eq!(
+            resolve_and_persist_github_token(&db, None).expect("read saved"),
+            Some("ghp_secret".to_string())
+        );
+        assert_eq!(
+            resolve_and_persist_github_token(&db, Some("   ".to_string())).expect("clear token"),
+            None
+        );
+        assert_eq!(
+            resolve_and_persist_github_token(&db, None).expect("cleared"),
+            None
+        );
+
+        let assets = vec![
+            GithubReleaseAsset {
+                name: "CaloriRust-windows-x64.zip".to_string(),
+                browser_download_url: "https://example.com/app.zip".to_string(),
+            },
+            GithubReleaseAsset {
+                name: "CaloriRust-android.apk".to_string(),
+                browser_download_url: "https://example.com/app.apk".to_string(),
+            },
+        ];
+        assert_eq!(
+            pick_release_download_url(&assets, Some("https://example.com/release"), true, false),
+            "https://example.com/app.apk"
+        );
+        assert_eq!(
+            pick_release_download_url(&assets, Some("https://example.com/release"), false, true),
+            "https://example.com/app.zip"
+        );
+        assert_eq!(
+            pick_release_download_url(&[], Some("https://example.com/release"), false, true),
+            "https://example.com/release"
+        );
+        assert_eq!(
+            pick_release_download_url(&[], None, false, false),
+            GITHUB_RELEASES_PAGE_URL
         );
     }
 }

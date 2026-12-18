@@ -54,6 +54,16 @@ pub enum GoalStatus {
     Over,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PrimaryGoalMetric {
+    #[default]
+    Calories,
+    Carbs,
+    Protein,
+    Fat,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FoodLog {
@@ -171,6 +181,8 @@ pub struct DailyGoal {
     pub target_min_pct: u32,
     #[serde(default = "default_target_max_pct")]
     pub target_max_pct: u32,
+    #[serde(default)]
+    pub primary_metric: PrimaryGoalMetric,
 }
 
 impl Default for DailyGoal {
@@ -182,6 +194,7 @@ impl Default for DailyGoal {
             fat_g: 67.0,
             target_min_pct: DEFAULT_TARGET_MIN_PCT,
             target_max_pct: DEFAULT_TARGET_MAX_PCT,
+            primary_metric: PrimaryGoalMetric::Calories,
         }
     }
 }
@@ -310,6 +323,19 @@ pub struct AppSettings {
     pub theme: String,
     pub language: String,
     pub meal_colors: MealColors,
+    pub app_version: String,
+    pub has_github_token: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppUpdateInfo {
+    pub current_version: String,
+    pub status: String,
+    pub latest_version: Option<String>,
+    pub release_notes: Option<String>,
+    pub download_url: Option<String>,
+    pub releases_page_url: String,
 }
 
 #[derive(Debug, Error)]

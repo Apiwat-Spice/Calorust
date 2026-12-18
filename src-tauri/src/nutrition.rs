@@ -1,6 +1,6 @@
 use crate::models::{
-    ActivityLevel, AppError, DailyGoal, FitnessGoal, Gender, GoalStatus, TdeeInput, TdeeResult,
-    DEFAULT_TARGET_MAX_PCT, DEFAULT_TARGET_MIN_PCT,
+    ActivityLevel, AppError, DailyGoal, FitnessGoal, Gender, GoalStatus, PrimaryGoalMetric,
+    TdeeInput, TdeeResult, DEFAULT_TARGET_MAX_PCT, DEFAULT_TARGET_MIN_PCT,
 };
 
 pub fn evaluate_goal_status_with_range(
@@ -42,6 +42,29 @@ pub fn evaluate_goal_status(log_count: i64, total_calories: f64, goal_calories: 
         goal_calories,
         DEFAULT_TARGET_MIN_PCT,
         DEFAULT_TARGET_MAX_PCT,
+    )
+}
+
+pub fn evaluate_day_goal_status(
+    log_count: i64,
+    total_calories: f64,
+    total_carbs_g: f64,
+    total_protein_g: f64,
+    total_fat_g: f64,
+    goal: &DailyGoal,
+) -> GoalStatus {
+    let (consumed, target) = match goal.primary_metric {
+        PrimaryGoalMetric::Calories => (total_calories, goal.calories),
+        PrimaryGoalMetric::Carbs => (total_carbs_g, goal.carbs_g),
+        PrimaryGoalMetric::Protein => (total_protein_g, goal.protein_g),
+        PrimaryGoalMetric::Fat => (total_fat_g, goal.fat_g),
+    };
+    evaluate_goal_status_with_range(
+        log_count,
+        consumed,
+        target,
+        goal.target_min_pct,
+        goal.target_max_pct,
     )
 }
 
@@ -107,6 +130,7 @@ pub fn calculate_tdee(input: &TdeeInput) -> Result<TdeeResult, AppError> {
             fat_g,
             target_min_pct: DEFAULT_TARGET_MIN_PCT,
             target_max_pct: DEFAULT_TARGET_MAX_PCT,
+            primary_metric: PrimaryGoalMetric::Calories,
         },
     })
 }
@@ -160,6 +184,59 @@ mod tests {
         assert_eq!(
             evaluate_goal_status_with_range(3, 2301.0, 2000.0, 85, 115),
             GoalStatus::Over
+        );
+    }
+
+    #[test]
+    fn day_goal_status_respects_primary_metric() {
+        let base_goal = DailyGoal {
+            calories: 2000.0,
+            carbs_g: 200.0,
+            protein_g: 100.0,
+            fat_g: 50.0,
+            target_min_pct: 90,
+            target_max_pct: 110,
+            primary_metric: PrimaryGoalMetric::Calories,
+        };
+
+        assert_eq!(
+            evaluate_day_goal_status(2, 1000.0, 200.0, 130.0, 52.0, &base_goal),
+            GoalStatus::Under
+        );
+
+        let carbs_goal = DailyGoal {
+            primary_metric: PrimaryGoalMetric::Carbs,
+            ..base_goal.clone()
+        };
+        assert_eq!(
+            evaluate_day_goal_status(2, 1000.0, 200.0, 130.0, 52.0, &carbs_goal),
+            GoalStatus::OnTarget
+        );
+
+        let protein_goal = DailyGoal {
+            primary_metric: PrimaryGoalMetric::Protein,
+            ..base_goal.clone()
+        };
+        assert_eq!(
+            evaluate_day_goal_status(2, 1000.0, 200.0, 130.0, 52.0, &protein_goal),
+            GoalStatus::Over
+        );
+        assert_eq!(
+            evaluate_day_goal_status(0, 1000.0, 200.0, 100.0, 50.0, &protein_goal),
+            GoalStatus::Empty
+        );
+
+        let fat_goal = DailyGoal {
+            primary_metric: PrimaryGoalMetric::Fat,
+            ..base_goal
+        };
+        assert_eq!(
+            evaluate_day_goal_status(2, 1000.0, 200.0, 130.0, 52.0, &fat_goal),
+            GoalStatus::OnTarget
+        );
+        assert_eq!(
+            evaluate_day_goal_status(2, 2000.0, 200.0, 100.0, 40.0, &fat_goal),
+            GoalStatus::Under
         );
     }
 

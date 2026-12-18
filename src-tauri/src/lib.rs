@@ -58,6 +58,8 @@ pub fn run() {
             commands::save_settings,
             commands::test_gemini_connection,
             commands::check_gemini_quota,
+            commands::open_external_url,
+            commands::check_app_update,
         ])
         .run(tauri::generate_context!())
         .expect("error while running CaloriRust");
