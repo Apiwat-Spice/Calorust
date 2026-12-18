@@ -5,8 +5,13 @@ import type {
   DayDetail,
   DaySummary,
   FoodLog,
+  FoodPreset,
   GeminiAnalysisResult,
+  MealType,
+  PresetCategory,
   SaveFoodLogInput,
+  SaveFoodPresetInput,
+  SavePresetCategoryInput,
   TdeeInput,
   TdeeResult,
 } from "./types";
@@ -63,6 +68,16 @@ export function analyzeFoodPhoto(
   });
 }
 
+export function estimateFoodText(
+  foodName: string,
+  note: string | null,
+): Promise<GeminiAnalysisResult> {
+  return invoke<GeminiAnalysisResult>("estimate_food_text", {
+    foodName,
+    note,
+  });
+}
+
 export function getGoal(): Promise<DailyGoal> {
   return invoke<DailyGoal>("get_goal", {});
 }
@@ -83,8 +98,14 @@ export function saveSettings(params: {
   geminiApiKey: string | null;
   geminiModel: string | null;
   theme: string | null;
+  language?: string | null;
 }): Promise<AppSettings> {
-  return invoke<AppSettings>("save_settings", params);
+  return invoke<AppSettings>("save_settings", {
+    geminiApiKey: params.geminiApiKey,
+    geminiModel: params.geminiModel,
+    theme: params.theme,
+    language: params.language ?? null,
+  });
 }
 
 export function testGeminiConnection(
@@ -97,8 +118,50 @@ export function testGeminiConnection(
   });
 }
 
-export function formatError(err: unknown): string {
+export function listPresetCategories(): Promise<PresetCategory[]> {
+  return invoke<PresetCategory[]>("list_preset_categories", {});
+}
+
+export function savePresetCategory(
+  input: SavePresetCategoryInput,
+): Promise<PresetCategory> {
+  return invoke<PresetCategory>("save_preset_category", { input });
+}
+
+export function deletePresetCategory(id: number): Promise<void> {
+  return invoke<void>("delete_preset_category", { id });
+}
+
+export function listFoodPresets(
+  categoryId: number | null,
+  query: string | null,
+): Promise<FoodPreset[]> {
+  return invoke<FoodPreset[]>("list_food_presets", { categoryId, query });
+}
+
+export function saveFoodPreset(
+  input: SaveFoodPresetInput,
+): Promise<FoodPreset> {
+  return invoke<FoodPreset>("save_food_preset", { input });
+}
+
+export function deleteFoodPreset(id: number): Promise<void> {
+  return invoke<void>("delete_food_preset", { id });
+}
+
+export function quickLogPreset(
+  presetId: number,
+  date: string,
+  mealType: MealType,
+): Promise<FoodLog> {
+  return invoke<FoodLog>("quick_log_preset", { presetId, date, mealType });
+}
+
+export function formatError(
+  err: unknown,
+  fallback = "เกิดข้อผิดพลาดที่ไม่ทราบสาเหตุ",
+): string {
   if (typeof err === "string") return err;
   if (err instanceof Error) return err.message;
-  return "เกิดข้อผิดพลาดที่ไม่ทราบสาเหตุ";
+  return fallback;
 }

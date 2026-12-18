@@ -1,0 +1,727 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  BookOpen,
+  Check,
+  FolderPlus,
+  Loader2,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+  X,
+} from "lucide-react";
+import {
+  deleteFoodPreset,
+  deletePresetCategory,
+  formatError,
+  listFoodPresets,
+  listPresetCategories,
+  quickLogPreset,
+  savePresetCategory,
+} from "../api";
+import { useI18n } from "../i18n";
+import {
+  MEAL_ORDER,
+  type FoodLog,
+  type FoodPreset,
+  type MealType,
+  type PresetCategory,
+} from "../types";
+import { formatDateShort, inferDefaultMealType } from "../utils/date";
+import { FoodThumbnail } from "./FoodThumbnail";
+import { PresetFormModal } from "./PresetFormModal";
+import { IconPicker, PresetIcon, type PresetIconId } from "./PresetIcon";
+
+type CategoryFilter =
+  | { kind: "all" }
+  | { kind: "category"; id: number }
+  | { kind: "other" };
+
+type PresetModalState =
+  | { kind: "closed" }
+  | { kind: "create" }
+  | { kind: "edit"; preset: FoodPreset };
+
+interface PresetsViewProps {
+  selectedDate: string;
+  refreshKey: number;
+  onPresetLogged: (log: FoodLog) => void;
+}
+
+export function PresetsView({
+  selectedDate,
+  refreshKey,
+  onPresetLogged,
+}: PresetsViewProps) {
+  const { lang, t, categoryLabel } = useI18n();
+
+  const [categories, setCategories] = useState<PresetCategory[]>([]);
+  const [presets, setPresets] = useState<FoodPreset[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const [searchQuery, setSearchQuery] = useState("");
+  const [filter, setFilter] = useState<CategoryFilter>({ kind: "all" });
+  const [quickMeal, setQuickMeal] = useState<MealType>(() =>
+    inferDefaultMealType(),
+  );
+
+  const [loggingPresetId, setLoggingPresetId] = useState<number | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+  const [deletingPresetId, setDeletingPresetId] = useState<number | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const [presetModal, setPresetModal] = useState<PresetModalState>({
+    kind: "closed",
+  });
+  const [categoryModalOpen, setCategoryModalOpen] = useState(false);
+
+  // Category modal local state
+  const [newCategoryName, setNewCategoryName] = useState("");
+  const [newCategoryIcon, setNewCategoryIcon] =
+    useState<PresetIconId>("utensils");
+  const [savingCategory, setSavingCategory] = useState(false);
+  const [confirmDeleteCatId, setConfirmDeleteCatId] = useState<number | null>(
+    null,
+  );
+  const [deletingCatId, setDeletingCatId] = useState<number | null>(null);
+  const [categoryError, setCategoryError] = useState<string | null>(null);
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [cats, items] = await Promise.all([
+        listPresetCategories(),
+        listFoodPresets(null, null),
+      ]);
+      setCategories(cats);
+      setPresets(items);
+    } catch (err: unknown) {
+      setError(formatError(err, t.common.unknownError));
+    } finally {
+      setLoading(false);
+    }
+  }, [t.common.unknownError]);
+
+  useEffect(() => {
+    void loadData();
+  }, [loadData, refreshKey]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), 2600);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
+  const categoryById = useMemo(() => {
+    const map = new Map<number, PresetCategory>();
+    for (const cat of categories) {
+      map.set(cat.id, cat);
+    }
+    return map;
+  }, [categories]);
+
+  const hasUncategorized = useMemo(
+    () =>
+      presets.some(
+        (p) => p.categoryId === null || !categoryById.has(p.categoryId),
+      ),
+    [presets, categoryById],
+  );
+
+  const filteredPresets = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return presets.filter((preset) => {
+      if (filter.kind === "category" && preset.categoryId !== filter.id) {
+        return false;
+      }
+      if (
+        filter.kind === "other" &&
+        preset.categoryId !== null &&
+        categoryById.has(preset.categoryId)
+      ) {
+        return false;
+      }
+      if (q.length > 0) {
+        const matchName = preset.name.toLowerCase().includes(q);
+        const matchNote = preset.note.toLowerCase().includes(q);
+        if (!matchName && !matchNote) return false;
+      }
+      return true;
+    });
+  }, [presets, filter, searchQuery, categoryById]);
+
+  async function handleQuickLog(preset: FoodPreset) {
+    setLoggingPresetId(preset.id);
+    setError(null);
+    try {
+      const log = await quickLogPreset(preset.id, selectedDate, quickMeal);
+      setPresets((prev) =>
+        prev.map((item) =>
+          item.id === preset.id
+            ? { ...item, usageCount: item.usageCount + 1 }
+            : item,
+        ),
+      );
+      setToast(t.presetsView.addedToast(preset.name, t.meals[quickMeal]));
+      onPresetLogged(log);
+    } catch (err: unknown) {
+      setError(formatError(err, t.common.unknownError));
+    } finally {
+      setLoggingPresetId(null);
+    }
+  }
+
+  async function handleDeletePreset(id: number) {
+    setDeletingPresetId(id);
+    try {
+      await deleteFoodPreset(id);
+      setPresets((prev) => prev.filter((item) => item.id !== id));
+    } catch (err: unknown) {
+      setError(formatError(err, t.common.unknownError));
+    } finally {
+      setDeletingPresetId(null);
+      setConfirmDeleteId(null);
+    }
+  }
+
+  async function handleCreateCategory(e: React.FormEvent) {
+    e.preventDefault();
+    const trimmed = newCategoryName.trim();
+    if (!trimmed) {
+      setCategoryError(t.presetsView.categoryNameRequired);
+      return;
+    }
+
+    setSavingCategory(true);
+    setCategoryError(null);
+    try {
+      const created = await savePresetCategory({
+        name: trimmed,
+        icon: newCategoryIcon,
+      });
+      setCategories((prev) => [...prev, created]);
+      setNewCategoryName("");
+      setNewCategoryIcon("utensils");
+    } catch (err: unknown) {
+      setCategoryError(formatError(err, t.common.unknownError));
+    } finally {
+      setSavingCategory(false);
+    }
+  }
+
+  async function handleDeleteCategory(id: number) {
+    setDeletingCatId(id);
+    setCategoryError(null);
+    try {
+      await deletePresetCategory(id);
+      setCategories((prev) => prev.filter((c) => c.id !== id));
+      setPresets((prev) =>
+        prev.map((p) => (p.categoryId === id ? { ...p, categoryId: null } : p)),
+      );
+      if (filter.kind === "category" && filter.id === id) {
+        setFilter({ kind: "all" });
+      }
+    } catch (err: unknown) {
+      setCategoryError(formatError(err, t.common.unknownError));
+    } finally {
+      setDeletingCatId(null);
+      setConfirmDeleteCatId(null);
+    }
+  }
+
+  const defaultCategoryIdForNew =
+    filter.kind === "category" ? filter.id : (categories[0]?.id ?? null);
+
+  return (
+    <div className="pb-28">
+      {/* Toast Notification */}
+      {toast && (
+        <div
+          role="status"
+          className="fixed top-4 left-1/2 -translate-x-1/2 z-50 max-w-xs w-[calc(100%-2rem)] rounded-2xl bg-slate-900 dark:bg-emerald-600 text-white px-4 py-2.5 text-xs font-semibold shadow-lg flex items-center gap-2"
+        >
+          <span className="w-5 h-5 rounded-full bg-emerald-500 dark:bg-white/20 flex items-center justify-center shrink-0">
+            <Check className="w-3 h-3 text-white" />
+          </span>
+          <span className="truncate">{toast}</span>
+        </div>
+      )}
+
+      {/* Sticky Header */}
+      <header className="sticky top-0 z-20 bg-slate-50/95 dark:bg-slate-950/95 backdrop-blur-md border-b border-slate-200/70 dark:border-slate-800/70 px-4 pt-3.5 pb-3 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+              {t.presetsView.eyebrow}
+            </p>
+            <h1 className="text-lg font-bold text-slate-900 dark:text-white">
+              {t.presetsView.title}
+            </h1>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setPresetModal({ kind: "create" })}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-emerald-500 hover:bg-emerald-600 active:scale-95 text-white text-xs font-bold shadow-xs shadow-emerald-500/25 transition-all"
+          >
+            <Plus className="w-4 h-4" />
+            {t.presetsView.newPreset}
+          </button>
+        </div>
+
+        {/* Search Bar */}
+        <div className="relative">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder={t.presetsView.searchPlaceholder}
+            className="w-full rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 pl-9 pr-3.5 py-2 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+          />
+        </div>
+
+        {/* Horizontal Category Chips */}
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+          <button
+            type="button"
+            onClick={() => setFilter({ kind: "all" })}
+            className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition-colors ${
+              filter.kind === "all"
+                ? "bg-emerald-500 text-white shadow-xs"
+                : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:border-emerald-400"
+            }`}
+          >
+            {t.presetsView.allCategory}
+          </button>
+
+          {categories.map((cat) => {
+            const active = filter.kind === "category" && filter.id === cat.id;
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => setFilter({ kind: "category", id: cat.id })}
+                className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition-colors ${
+                  active
+                    ? "bg-emerald-500 text-white shadow-xs"
+                    : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:border-emerald-400"
+                }`}
+              >
+                <PresetIcon name={cat.icon} className="w-3.5 h-3.5" />
+                <span>{categoryLabel(cat)}</span>
+              </button>
+            );
+          })}
+
+          {hasUncategorized && (
+            <button
+              type="button"
+              onClick={() => setFilter({ kind: "other" })}
+              className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition-colors ${
+                filter.kind === "other"
+                  ? "bg-emerald-500 text-white shadow-xs"
+                  : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:border-emerald-400"
+              }`}
+            >
+              {t.presetsView.otherCategory}
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              setCategoryError(null);
+              setConfirmDeleteCatId(null);
+              setCategoryModalOpen(true);
+            }}
+            className="shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-semibold bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-500/30 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 transition-colors"
+          >
+            <FolderPlus className="w-3.5 h-3.5" />
+            <span>+ {t.presetsView.addCategory}</span>
+          </button>
+        </div>
+      </header>
+
+      <main className="px-4 pt-3.5 space-y-3.5">
+        {error && (
+          <div className="rounded-2xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 px-4 py-3 text-xs text-rose-700 dark:text-rose-300">
+            {error}
+          </div>
+        )}
+
+        {/* Quick-Add Target Meal Selector Bar */}
+        <section className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-3 shadow-xs space-y-2">
+          <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+            {t.presetsView.quickAddTo(formatDateShort(selectedDate, lang))}
+          </p>
+          <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800">
+            {MEAL_ORDER.map((meal) => {
+              const active = quickMeal === meal;
+              return (
+                <button
+                  key={meal}
+                  type="button"
+                  onClick={() => setQuickMeal(meal)}
+                  className={`py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                    active
+                      ? "bg-white dark:bg-slate-900 text-emerald-600 dark:text-emerald-400 shadow-xs"
+                      : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                  }`}
+                >
+                  {t.meals[meal]}
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Preset List */}
+        {loading && presets.length === 0 ? (
+          <div className="py-12 flex items-center justify-center text-sm text-slate-400">
+            {t.common.loading}
+          </div>
+        ) : filteredPresets.length === 0 ? (
+          <section className="rounded-3xl bg-white dark:bg-slate-900 border border-dashed border-slate-300 dark:border-slate-700 p-6 text-center">
+            <div className="w-12 h-12 rounded-2xl bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mx-auto">
+              <BookOpen className="w-6 h-6" />
+            </div>
+            <h2 className="mt-3 text-base font-semibold text-slate-900 dark:text-white">
+              {searchQuery.trim()
+                ? t.presetsView.emptySearch
+                : t.presetsView.emptyTitle}
+            </h2>
+            {!searchQuery.trim() && (
+              <>
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                  {t.presetsView.emptySubtitle}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setPresetModal({ kind: "create" })}
+                  className="mt-4 inline-flex items-center gap-1.5 px-4 py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-600 active:scale-[0.98] text-white text-sm font-semibold shadow-sm shadow-emerald-500/25 transition-all"
+                >
+                  <Plus className="w-4 h-4" />
+                  {t.presetsView.createFirstPreset}
+                </button>
+              </>
+            )}
+          </section>
+        ) : (
+          <section className="space-y-2.5">
+            {filteredPresets.map((preset) => {
+              const isLogging = loggingPresetId === preset.id;
+              const isConfirming = confirmDeleteId === preset.id;
+              const isDeleting = deletingPresetId === preset.id;
+              const cat =
+                preset.categoryId !== null
+                  ? categoryById.get(preset.categoryId)
+                  : undefined;
+
+              return (
+                <article
+                  key={preset.id}
+                  className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-3.5 shadow-xs space-y-2.5"
+                >
+                  <div className="flex items-start gap-3">
+                    {preset.imagePath ? (
+                      <FoodThumbnail
+                        imagePath={preset.imagePath}
+                        alt={preset.name}
+                      />
+                    ) : (
+                      <div className="w-13 h-13 rounded-2xl shrink-0 flex items-center justify-center bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-200/60 dark:border-emerald-500/20">
+                        <PresetIcon name={preset.icon} className="w-5 h-5" />
+                      </div>
+                    )}
+
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-start justify-between gap-2">
+                        <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                          {preset.name}
+                        </h3>
+                        <span className="shrink-0 text-sm font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                          {Math.round(preset.calories).toLocaleString()}
+                          <span className="text-[10px] font-medium text-slate-400 ml-0.5">
+                            {t.common.kcal}
+                          </span>
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5 mt-1.5 text-[11px] font-medium tabular-nums">
+                        <span className="px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                          {t.common.carbsShort} {Math.round(preset.carbsG)}g
+                        </span>
+                        <span className="px-2 py-0.5 rounded-md bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300">
+                          {t.common.proteinShort} {Math.round(preset.proteinG)}g
+                        </span>
+                        <span className="px-2 py-0.5 rounded-md bg-violet-50 dark:bg-violet-500/15 text-violet-700 dark:text-violet-300">
+                          {t.common.fatShort} {Math.round(preset.fatG)}g
+                        </span>
+                        {cat && (
+                          <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">
+                            {categoryLabel(cat)}
+                          </span>
+                        )}
+                        {preset.usageCount > 0 && (
+                          <span className="px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">
+                            {t.presetsView.usedCount(preset.usageCount)}
+                          </span>
+                        )}
+                      </div>
+
+                      {preset.note.trim().length > 0 && (
+                        <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400 line-clamp-2">
+                          {preset.note}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Card Action Bar */}
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800/80">
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPresetModal({ kind: "edit", preset })
+                        }
+                        aria-label={`${t.common.edit} ${preset.name}`}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-medium text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-800 dark:hover:text-slate-200 transition-colors"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                        <span>{t.common.edit}</span>
+                      </button>
+
+                      {isConfirming ? (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={isDeleting}
+                            onClick={() => handleDeletePreset(preset.id)}
+                            className="px-2.5 py-1 rounded-xl bg-rose-500 text-white text-xs font-semibold hover:bg-rose-600 disabled:opacity-50"
+                          >
+                            {isDeleting ? t.common.deleting : t.common.delete}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isDeleting}
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="px-2.5 py-1 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-xs font-medium"
+                          >
+                            {t.common.cancel}
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(preset.id)}
+                          aria-label={`${t.common.delete} ${preset.name}`}
+                          className="p-1.5 rounded-xl text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={isLogging}
+                      onClick={() => handleQuickLog(preset)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 active:scale-95 text-white text-xs font-bold shadow-xs shadow-emerald-500/25 disabled:opacity-60 transition-all"
+                    >
+                      {isLogging ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                      )}
+                      <span>{t.presetsView.addButton}</span>
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
+          </section>
+        )}
+      </main>
+
+      {/* Preset Create / Edit Modal */}
+      {presetModal.kind !== "closed" && (
+        <PresetFormModal
+          categories={categories}
+          editingPreset={
+            presetModal.kind === "edit" ? presetModal.preset : null
+          }
+          defaultCategoryId={defaultCategoryIdForNew}
+          onClose={() => setPresetModal({ kind: "closed" })}
+          onSaved={(saved) => {
+            setPresets((prev) => {
+              const exists = prev.some((p) => p.id === saved.id);
+              return exists
+                ? prev.map((p) => (p.id === saved.id ? saved : p))
+                : [saved, ...prev];
+            });
+            setPresetModal({ kind: "closed" });
+          }}
+        />
+      )}
+
+      {/* Add / Manage Category Modal */}
+      {categoryModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t.presetsView.categoryModalTitle}
+        >
+          <div className="w-full max-w-md max-h-[90dvh] flex flex-col rounded-t-3xl sm:rounded-3xl bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 dark:border-slate-800 shrink-0">
+              <h2 className="text-base font-bold text-slate-900 dark:text-white">
+                {t.presetsView.categoryModalTitle}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setCategoryModalOpen(false)}
+                aria-label={t.common.close}
+                className="w-8 h-8 rounded-full flex items-center justify-center bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto safe-bottom space-y-5">
+              {categoryError && (
+                <div className="rounded-2xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 px-3.5 py-2.5 text-xs text-rose-700 dark:text-rose-300">
+                  {categoryError}
+                </div>
+              )}
+
+              {/* Create New Category Form */}
+              <form onSubmit={handleCreateCategory} className="space-y-3">
+                <div>
+                  <label
+                    htmlFor="new-cat-name"
+                    className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5"
+                  >
+                    {t.presetsView.newCategoryNameLabel}
+                  </label>
+                  <input
+                    id="new-cat-name"
+                    type="text"
+                    value={newCategoryName}
+                    onChange={(e) => {
+                      setNewCategoryName(e.target.value);
+                      setCategoryError(null);
+                    }}
+                    placeholder={t.presetsView.newCategoryNamePlaceholder}
+                    className="w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 px-3.5 py-2.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+
+                <div>
+                  <span className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                    {t.presetsView.chooseIcon}
+                  </span>
+                  <IconPicker
+                    value={newCategoryIcon}
+                    onChange={setNewCategoryIcon}
+                    lang={lang}
+                    compact
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={savingCategory}
+                  className="w-full flex items-center justify-center gap-1.5 rounded-2xl bg-emerald-500 hover:bg-emerald-600 text-white py-2.5 text-xs font-bold shadow-xs disabled:opacity-50 transition-colors"
+                >
+                  {savingCategory ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Plus className="w-4 h-4" />
+                  )}
+                  {t.presetsView.createCategoryBtn}
+                </button>
+              </form>
+
+              {/* Existing Categories List */}
+              <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                    {t.presetsView.existingCategories}
+                  </h3>
+                  <span className="text-[11px] text-slate-400">
+                    {t.presetsView.deleteCategoryWarning}
+                  </span>
+                </div>
+
+                <div className="divide-y divide-slate-100 dark:divide-slate-800/80 rounded-2xl border border-slate-200/80 dark:border-slate-800 overflow-hidden">
+                  {categories.map((cat) => {
+                    const isConfirming = confirmDeleteCatId === cat.id;
+                    const isDeleting = deletingCatId === cat.id;
+                    return (
+                      <div
+                        key={cat.id}
+                        className="flex items-center justify-between gap-2 px-3.5 py-2.5 bg-slate-50/50 dark:bg-slate-800/30"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span className="w-8 h-8 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                            <PresetIcon name={cat.icon} className="w-4 h-4" />
+                          </span>
+                          <span className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">
+                            {categoryLabel(cat)}
+                          </span>
+                          {cat.isSystem && (
+                            <span className="shrink-0 px-2 py-0.5 rounded-full text-[10px] font-medium bg-slate-200/70 dark:bg-slate-700 text-slate-600 dark:text-slate-300">
+                              {t.presetsView.systemBadge}
+                            </span>
+                          )}
+                        </div>
+
+                        {!cat.isSystem && (
+                          <div className="shrink-0">
+                            {isConfirming ? (
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  disabled={isDeleting}
+                                  onClick={() => handleDeleteCategory(cat.id)}
+                                  className="px-2 py-1 rounded-lg bg-rose-500 text-white text-[11px] font-semibold hover:bg-rose-600 disabled:opacity-50"
+                                >
+                                  {isDeleting ? t.common.deleting : t.common.delete}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isDeleting}
+                                  onClick={() => setConfirmDeleteCatId(null)}
+                                  className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[11px] font-medium"
+                                >
+                                  {t.common.cancel}
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteCatId(cat.id)}
+                                aria-label={`${t.common.delete} ${categoryLabel(cat)}`}
+                                className="p-1.5 rounded-xl text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

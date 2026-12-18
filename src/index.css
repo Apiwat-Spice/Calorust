@@ -1,6 +1,28 @@
 @import "tailwindcss";
 
 @custom-variant dark (&:where(.dark, .dark *));
+@custom-variant latte (&:where(.latte, .latte *));
+
+html.latte {
+  --color-white: #fffcf7;
+  --color-slate-50: #f7f0e6;
+  --color-slate-100: #efe4d6;
+  --color-slate-200: #e2d2be;
+  --color-slate-300: #d0baa0;
+  --color-slate-400: #9d836b;
+  --color-slate-500: #7f6650;
+  --color-slate-600: #634c3a;
+  --color-slate-700: #4c3829;
+  --color-slate-800: #3c2b1e;
+  --color-slate-900: #2e1f16;
+  --color-slate-950: #22160f;
+  --color-emerald-50: #f6eadf;
+  --color-emerald-100: #ebd6c2;
+  --color-emerald-400: #c67d4f;
+  --color-emerald-500: #b06437;
+  --color-emerald-600: #935029;
+  --color-emerald-700: #773f1e;
+}
 
 @layer base {
   html {
@@ -11,6 +33,11 @@
 
   body {
     overscroll-behavior-y: contain;
+  }
+
+  html.latte body {
+    background-color: #f7f0e6;
+    color: #2e1f16;
   }
 }
 
@@ -33,4 +60,13 @@
 
 .safe-bottom {
   padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }

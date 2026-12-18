@@ -1,24 +1,18 @@
 import { useEffect, useMemo, useState } from "react";
-import {
-  ArrowUpRight,
-  ChevronLeft,
-  ChevronRight,
-  Plus,
-} from "lucide-react";
+import { ArrowUpRight, ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { formatError, getDayDetail, getMonthSummaries } from "../api";
+import { useI18n } from "../i18n";
 import {
-  MEAL_LABELS,
   STATUS_DOT_CLASS,
-  STATUS_LABELS,
   type DayDetail,
   type DaySummary,
   type GoalStatus,
 } from "../types";
 import {
-  THAI_WEEKDAYS_SHORT,
-  formatThaiDateWithBeYear,
-  formatThaiMonthYear,
+  formatDateFull,
+  formatMonthYear,
   getMonthGrid,
+  getWeekdaysShort,
   parseIsoDate,
   todayIso,
 } from "../utils/date";
@@ -33,7 +27,8 @@ interface CalendarViewProps {
 }
 
 const STATUS_RING_CLASS: Record<GoalStatus, string> = {
-  onTarget: "ring-1.5 ring-emerald-500/70 bg-emerald-50/70 dark:bg-emerald-500/10",
+  onTarget:
+    "ring-1.5 ring-emerald-500/70 bg-emerald-50/70 dark:bg-emerald-500/10",
   under: "ring-1.5 ring-amber-400/70 bg-amber-50/60 dark:bg-amber-500/10",
   over: "ring-1.5 ring-rose-500/70 bg-rose-50/60 dark:bg-rose-500/10",
   empty: "",
@@ -45,6 +40,7 @@ export function CalendarView({
   onJumpToDate,
   onAddFoodForDate,
 }: CalendarViewProps) {
+  const { lang, t } = useI18n();
   const initialDate = parseIsoDate(selectedDate);
   const [year, setYear] = useState(initialDate.getFullYear());
   const [month, setMonth] = useState(initialDate.getMonth() + 1);
@@ -58,6 +54,7 @@ export function CalendarView({
   const [dayLoading, setDayLoading] = useState(true);
 
   const today = todayIso();
+  const weekdaysShort = useMemo(() => getWeekdaysShort(lang), [lang]);
 
   useEffect(() => {
     let cancelled = false;
@@ -68,7 +65,7 @@ export function CalendarView({
         if (!cancelled) setSummaries(list);
       })
       .catch((err: unknown) => {
-        if (!cancelled) setMonthError(formatError(err));
+        if (!cancelled) setMonthError(formatError(err, t.common.unknownError));
       })
       .finally(() => {
         if (!cancelled) setMonthLoading(false);
@@ -76,7 +73,7 @@ export function CalendarView({
     return () => {
       cancelled = true;
     };
-  }, [year, month, refreshKey]);
+  }, [year, month, refreshKey, t.common.unknownError]);
 
   useEffect(() => {
     let cancelled = false;
@@ -150,10 +147,10 @@ export function CalendarView({
         <div className="flex items-center justify-between">
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
-              ปฏิทินการกิน
+              {t.calendarView.eyebrow}
             </p>
             <h1 className="text-lg font-bold text-slate-900 dark:text-white">
-              {formatThaiMonthYear(year, month)}
+              {formatMonthYear(year, month, lang)}
             </h1>
           </div>
 
@@ -163,12 +160,12 @@ export function CalendarView({
               onClick={goTodayMonth}
               className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300 hover:bg-emerald-200 dark:hover:bg-emerald-500/30 transition-colors mr-1"
             >
-              วันนี้
+              {t.common.today}
             </button>
             <button
               type="button"
               onClick={goPrevMonth}
-              aria-label="เดือนก่อนหน้า"
+              aria-label={t.calendarView.prevMonth}
               className="w-8 h-8 rounded-xl flex items-center justify-center bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
             >
               <ChevronLeft className="w-4 h-4" />
@@ -176,7 +173,7 @@ export function CalendarView({
             <button
               type="button"
               onClick={goNextMonth}
-              aria-label="เดือนถัดไป"
+              aria-label={t.calendarView.nextMonth}
               className="w-8 h-8 rounded-xl flex items-center justify-center bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
             >
               <ChevronRight className="w-4 h-4" />
@@ -196,33 +193,37 @@ export function CalendarView({
         <section className="grid grid-cols-3 gap-2.5">
           <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-3 text-center shadow-xs">
             <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              วันที่บันทึก
+              {t.calendarView.loggedDays}
             </p>
             <p className="mt-1 text-xl font-bold text-slate-900 dark:text-white tabular-nums">
               {monthStats.loggedDays}
-              <span className="text-xs font-normal text-slate-400 ml-0.5">วัน</span>
-            </p>
-          </div>
-
-          <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-3 text-center shadow-xs">
-            <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              เฉลี่ย/วัน
-            </p>
-            <p className="mt-1 text-xl font-bold text-slate-900 dark:text-white tabular-nums">
-              {monthStats.avgCalories.toLocaleString()}
-              <span className="text-[10px] font-normal text-slate-400 ml-0.5">
-                kcal
+              <span className="text-xs font-normal text-slate-400 ml-0.5">
+                {t.common.dayUnit}
               </span>
             </p>
           </div>
 
           <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-3 text-center shadow-xs">
             <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              ถึงเป้า
+              {t.calendarView.avgPerDay}
+            </p>
+            <p className="mt-1 text-xl font-bold text-slate-900 dark:text-white tabular-nums">
+              {monthStats.avgCalories.toLocaleString()}
+              <span className="text-[10px] font-normal text-slate-400 ml-0.5">
+                {t.common.kcal}
+              </span>
+            </p>
+          </div>
+
+          <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-3 text-center shadow-xs">
+            <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              {t.calendarView.onTarget}
             </p>
             <p className="mt-1 text-xl font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
               {monthStats.onTargetDays}
-              <span className="text-xs font-normal text-slate-400 ml-0.5">วัน</span>
+              <span className="text-xs font-normal text-slate-400 ml-0.5">
+                {t.common.dayUnit}
+              </span>
             </p>
           </div>
         </section>
@@ -230,7 +231,7 @@ export function CalendarView({
         {/* Calendar Grid */}
         <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4 shadow-xs">
           <div className="grid grid-cols-7 gap-1 mb-2">
-            {THAI_WEEKDAYS_SHORT.map((dow) => (
+            {weekdaysShort.map((dow) => (
               <div
                 key={dow}
                 className="text-center text-[11px] font-semibold text-slate-400 dark:text-slate-500 py-1"
@@ -240,7 +241,9 @@ export function CalendarView({
             ))}
           </div>
 
-          <div className={`grid grid-cols-7 gap-1.5 ${monthLoading ? "opacity-60" : ""}`}>
+          <div
+            className={`grid grid-cols-7 gap-1.5 ${monthLoading ? "opacity-60" : ""}`}
+          >
             {cells.map((cell) => {
               const summary = summaryMap.get(cell.date);
               const status: GoalStatus = summary?.status ?? "empty";
@@ -296,8 +299,10 @@ export function CalendarView({
           <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-[11px] text-slate-500 dark:text-slate-400">
             {(["onTarget", "under", "over", "empty"] as const).map((st) => (
               <div key={st} className="flex items-center gap-1.5">
-                <span className={`w-2 h-2 rounded-full ${STATUS_DOT_CLASS[st]}`} />
-                <span>{STATUS_LABELS[st]}</span>
+                <span
+                  className={`w-2 h-2 rounded-full ${STATUS_DOT_CLASS[st]}`}
+                />
+                <span>{t.status[st]}</span>
               </div>
             ))}
           </div>
@@ -308,13 +313,14 @@ export function CalendarView({
           <div className="flex items-center justify-between gap-2">
             <div>
               <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                {formatThaiDateWithBeYear(activeDate)}
+                {formatDateFull(activeDate, lang)}
               </h2>
               {dayDetail && (
                 <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
-                  {Math.round(dayDetail.summary.totalCalories).toLocaleString()} /{" "}
-                  {Math.round(dayDetail.summary.goal.calories).toLocaleString()} kcal ·{" "}
-                  {STATUS_LABELS[dayDetail.summary.status]}
+                  {Math.round(dayDetail.summary.totalCalories).toLocaleString()}{" "}
+                  /{" "}
+                  {Math.round(dayDetail.summary.goal.calories).toLocaleString()}{" "}
+                  {t.common.kcal} · {t.status[dayDetail.summary.status]}
                 </p>
               )}
             </div>
@@ -323,7 +329,7 @@ export function CalendarView({
               <button
                 type="button"
                 onClick={() => onAddFoodForDate(activeDate)}
-                aria-label="เพิ่มอาหารวันนี้"
+                aria-label={t.calendarView.addFoodAria}
                 className="w-8 h-8 rounded-xl flex items-center justify-center bg-emerald-500 hover:bg-emerald-600 text-white transition-colors"
               >
                 <Plus className="w-4 h-4" />
@@ -333,7 +339,7 @@ export function CalendarView({
                 onClick={() => onJumpToDate(activeDate)}
                 className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors"
               >
-                เปิดดู/เพิ่มอาหารวันนี้
+                {t.calendarView.openDay}
                 <ArrowUpRight className="w-3.5 h-3.5" />
               </button>
             </div>
@@ -341,7 +347,7 @@ export function CalendarView({
 
           {dayLoading && !dayDetail ? (
             <p className="text-xs text-slate-400 py-4 text-center">
-              กำลังโหลดรายละเอียด...
+              {t.calendarView.loadingDetail}
             </p>
           ) : dayDetail ? (
             <>
@@ -355,7 +361,7 @@ export function CalendarView({
 
               {dayDetail.logs.length === 0 ? (
                 <p className="text-xs text-slate-400 dark:text-slate-500 text-center py-3">
-                  ยังไม่มีรายการอาหารในวันนี้
+                  {t.calendarView.noLogs}
                 </p>
               ) : (
                 <div className="divide-y divide-slate-100 dark:divide-slate-800/80 pt-1">
@@ -374,12 +380,15 @@ export function CalendarView({
                           {log.name}
                         </p>
                         <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-                          {MEAL_LABELS[log.mealType]} · C {Math.round(log.carbsG)}g · P{" "}
-                          {Math.round(log.proteinG)}g · F {Math.round(log.fatG)}g
+                          {t.meals[log.mealType]} · {t.common.carbsShort}{" "}
+                          {Math.round(log.carbsG)}g · {t.common.proteinShort}{" "}
+                          {Math.round(log.proteinG)}g · {t.common.fatShort}{" "}
+                          {Math.round(log.fatG)}g
                         </p>
                       </div>
                       <span className="shrink-0 text-xs font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
-                        {Math.round(log.calories).toLocaleString()} kcal
+                        {Math.round(log.calories).toLocaleString()}{" "}
+                        {t.common.kcal}
                       </span>
                     </div>
                   ))}

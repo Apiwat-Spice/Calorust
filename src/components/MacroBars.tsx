@@ -1,3 +1,4 @@
+import { useI18n } from "../i18n";
 import type { DailyGoal } from "../types";
 
 interface MacroBarsProps {
@@ -25,10 +26,11 @@ export function MacroBars({
   goal,
   compact = false,
 }: MacroBarsProps) {
+  const { t } = useI18n();
   const rows: MacroRowSpec[] = [
     {
       key: "carbs",
-      label: "คาร์บ",
+      label: t.common.carbs,
       consumed: carbsG,
       target: goal.carbsG,
       barClass: "bg-amber-500",
@@ -37,7 +39,7 @@ export function MacroBars({
     },
     {
       key: "protein",
-      label: "โปรตีน",
+      label: t.common.protein,
       consumed: proteinG,
       target: goal.proteinG,
       barClass: "bg-sky-500",
@@ -46,7 +48,7 @@ export function MacroBars({
     },
     {
       key: "fat",
-      label: "ไขมัน",
+      label: t.common.fat,
       consumed: fatG,
       target: goal.fatG,
       barClass: "bg-violet-500",
@@ -75,7 +77,7 @@ export function MacroBars({
                   {Math.round(row.consumed)}
                 </span>
                 <span className="text-slate-400 dark:text-slate-500">
-                  / {Math.round(row.target)} ก.
+                  / {Math.round(row.target)} {t.common.gramUnit}
                 </span>
                 <span
                   className={`text-[11px] font-semibold min-w-[2.4rem] text-right ${
