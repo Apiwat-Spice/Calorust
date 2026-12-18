@@ -12,6 +12,7 @@ import {
   getDayDetail,
   getRangeSummaries,
   getSettings,
+  saveFoodLog,
   saveSettings,
 } from "./api";
 import { CalendarView } from "./components/CalendarView";
@@ -136,6 +137,26 @@ function AppShell({
     triggerRefresh();
   }
 
+  async function handleDuplicateFood(log: FoodLog) {
+    await saveFoodLog({
+      id: null,
+      date: log.date,
+      mealType: log.mealType,
+      name: log.name,
+      calories: log.calories,
+      carbsG: log.carbsG,
+      proteinG: log.proteinG,
+      fatG: log.fatG,
+      note: log.note,
+      imageBase64: null,
+      keepExistingImage: true,
+      existingImagePath: log.imagePath,
+      presetCategoryId: null,
+      presetIcon: null,
+    });
+    triggerRefresh();
+  }
+
   return (
     <div className="min-h-dvh bg-slate-100 dark:bg-slate-950 flex justify-center">
       <div className="relative w-full max-w-md min-h-dvh bg-slate-50 dark:bg-slate-950 sm:border-x sm:border-slate-200/80 sm:dark:border-slate-800/80 shadow-sm">
@@ -153,6 +174,7 @@ function AppShell({
             onAddFood={() => setModal({ kind: "create", date: selectedDate })}
             onEditFood={(log) => setModal({ kind: "edit", log })}
             onDeleteFood={handleDeleteFood}
+            onDuplicateFood={handleDuplicateFood}
           />
         )}
 
@@ -169,6 +191,9 @@ function AppShell({
               setSelectedDate(date);
               setModal({ kind: "create", date });
             }}
+            onEditFood={(log) => setModal({ kind: "edit", log })}
+            onDeleteFood={handleDeleteFood}
+            onDuplicateFood={handleDuplicateFood}
           />
         )}
 
