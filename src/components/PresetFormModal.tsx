@@ -1,13 +1,27 @@
-import { useRef, useState } from "react";
-import { Camera, Check, Loader2, Sparkles, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import {
+  Camera,
+  Check,
+  ImagePlus,
+  Loader2,
+  Sparkles,
+  Trash2,
+  X,
+} from "lucide-react";
 import {
   analyzeFoodPhoto,
   estimateFoodText,
   formatError,
+  getFoodImage,
   saveFoodPreset,
 } from "../api";
 import { useI18n } from "../i18n";
-import type { FoodPreset, PresetCategory } from "../types";
+import type {
+  FoodPreset,
+  GeminiAnalysisResult,
+  PhotoAttachment,
+  PresetCategory,
+} from "../types";
 import { readAndCompressImage } from "../utils/image";
 import { IconPicker, type PresetIconId } from "./PresetIcon";
 
@@ -30,6 +44,21 @@ function parseNonNegative(raw: string): number {
   const parsed = Number.parseFloat(raw);
   if (!Number.isFinite(parsed) || parsed < 0) return 0;
   return parsed;
+}
+
+function getPhotoPreviewUrl(photo: PhotoAttachment): string | null {
+  switch (photo.kind) {
+    case "none":
+      return null;
+    case "existing":
+      return photo.previewUrl;
+    case "new":
+      return photo.dataUrl;
+    default: {
+      const _exhaustive: never = photo;
+      return _exhaustive;
+    }
+  }
 }
 
 export function PresetFormModal({
@@ -58,15 +87,57 @@ export function PresetFormModal({
     editingPreset ? String(Math.round(editingPreset.fatG * 10) / 10) : "",
   );
   const [note, setNote] = useState(editingPreset?.note ?? "");
+  const [photo, setPhoto] = useState<PhotoAttachment>(() =>
+    editingPreset?.imagePath
+      ? { kind: "existing", path: editingPreset.imagePath, previewUrl: null }
+      : { kind: "none" },
+  );
 
   const [aiState, setAiState] = useState<AiActionState>({ kind: "idle" });
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
-  const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
+  const galleryInputRef = useRef<HTMLInputElement | null>(null);
 
   const aiBusy =
     aiState.kind === "estimatingText" || aiState.kind === "analyzingPhoto";
+  const photoPreviewUrl = getPhotoPreviewUrl(photo);
+
+  useEffect(() => {
+    const existingPath = editingPreset?.imagePath;
+    if (!existingPath) return;
+    let cancelled = false;
+    getFoodImage(existingPath)
+      .then((dataUrl) => {
+        if (cancelled) return;
+        setPhoto((prev) =>
+          prev.kind === "existing" && prev.path === existingPath
+            ? { ...prev, previewUrl: dataUrl }
+            : prev,
+        );
+      })
+      .catch(() => {
+        // Keep existing image path even if preview fails to load
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [editingPreset?.imagePath]);
+
+  function applyAiResult(result: GeminiAnalysisResult, trimmedNote: string) {
+    if (result.name.trim()) {
+      setName(result.name.trim());
+    }
+    setCalories(String(Math.round(result.calories)));
+    setCarbsG(String(Math.round(result.carbsG * 10) / 10));
+    setProteinG(String(Math.round(result.proteinG * 10) / 10));
+    setFatG(String(Math.round(result.fatG * 10) / 10));
+    if (!trimmedNote && result.servingDescription.trim()) {
+      setNote(result.servingDescription.trim());
+    }
+    setAiState({ kind: "filled", text: t.presetForm.aiFilledBanner });
+  }
 
   async function handleEstimateByName() {
     const trimmed = name.trim();
@@ -83,17 +154,7 @@ export function PresetFormModal({
         trimmed,
         trimmedNote.length > 0 ? trimmedNote : null,
       );
-      if (result.name.trim()) {
-        setName(result.name.trim());
-      }
-      setCalories(String(Math.round(result.calories)));
-      setCarbsG(String(Math.round(result.carbsG * 10) / 10));
-      setProteinG(String(Math.round(result.proteinG * 10) / 10));
-      setFatG(String(Math.round(result.fatG * 10) / 10));
-      if (!trimmedNote && result.servingDescription.trim()) {
-        setNote(result.servingDescription.trim());
-      }
-      setAiState({ kind: "filled", text: t.presetForm.aiFilledBanner });
+      applyAiResult(result, trimmedNote);
     } catch (err: unknown) {
       setAiState({
         kind: "error",
@@ -107,7 +168,6 @@ export function PresetFormModal({
     e.target.value = "";
     if (!file) return;
 
-    setAiState({ kind: "analyzingPhoto" });
     setFormError(null);
     try {
       const dataUrl = await readAndCompressImage(
@@ -115,22 +175,43 @@ export function PresetFormModal({
         1024,
         t.common.readImageError,
       );
+      setPhoto({ kind: "new", dataUrl });
+      setAiState((prev) => (prev.kind === "error" ? { kind: "idle" } : prev));
+    } catch (err: unknown) {
+      setFormError(formatError(err, t.common.unknownError));
+    }
+  }
+
+  async function handleAnalyzePhoto() {
+    if (photo.kind === "none") {
+      setAiState({ kind: "error", text: t.presetForm.aiPhotoRequired });
+      return;
+    }
+
+    setAiState({ kind: "analyzingPhoto" });
+    setFormError(null);
+    try {
+      let dataUrl: string;
+      if (photo.kind === "new") {
+        dataUrl = photo.dataUrl;
+      } else {
+        const existingPath = photo.path;
+        dataUrl = photo.previewUrl ?? (await getFoodImage(existingPath));
+        if (photo.previewUrl === null) {
+          setPhoto((prev) =>
+            prev.kind === "existing" && prev.path === existingPath
+              ? { ...prev, previewUrl: dataUrl }
+              : prev,
+          );
+        }
+      }
+
       const trimmedNote = note.trim();
       const result = await analyzeFoodPhoto(
         dataUrl,
         trimmedNote.length > 0 ? trimmedNote : null,
       );
-      if (result.name.trim()) {
-        setName(result.name.trim());
-      }
-      setCalories(String(Math.round(result.calories)));
-      setCarbsG(String(Math.round(result.carbsG * 10) / 10));
-      setProteinG(String(Math.round(result.proteinG * 10) / 10));
-      setFatG(String(Math.round(result.fatG * 10) / 10));
-      if (!trimmedNote && result.servingDescription.trim()) {
-        setNote(result.servingDescription.trim());
-      }
-      setAiState({ kind: "filled", text: t.presetForm.aiFilledBanner });
+      applyAiResult(result, trimmedNote);
     } catch (err: unknown) {
       setAiState({
         kind: "error",
@@ -147,6 +228,27 @@ export function PresetFormModal({
       return;
     }
 
+    let imageBase64: string | null = null;
+    let keepExistingImage = false;
+    switch (photo.kind) {
+      case "none":
+        imageBase64 = null;
+        keepExistingImage = false;
+        break;
+      case "existing":
+        imageBase64 = null;
+        keepExistingImage = true;
+        break;
+      case "new":
+        imageBase64 = photo.dataUrl;
+        keepExistingImage = false;
+        break;
+      default: {
+        const _exhaustive: never = photo;
+        return _exhaustive;
+      }
+    }
+
     setSaving(true);
     setFormError(null);
     try {
@@ -160,6 +262,8 @@ export function PresetFormModal({
         proteinG: parseNonNegative(proteinG),
         fatG: parseNonNegative(fatG),
         note: note.trim(),
+        imageBase64,
+        keepExistingImage,
       });
       onSaved(saved);
     } catch (err: unknown) {
@@ -201,6 +305,109 @@ export function PresetFormModal({
             </div>
           )}
 
+          {/* Photo Attachment Card (never auto-calls AI) */}
+          <div className="space-y-2">
+            <span className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
+              {t.presetForm.photoLabel}
+            </span>
+
+            {photo.kind !== "none" ? (
+              <div className="space-y-2">
+                <div className="relative rounded-2xl overflow-hidden bg-slate-100 dark:bg-slate-800 h-40 border border-slate-200/80 dark:border-slate-700/80 flex items-center justify-center">
+                  {photoPreviewUrl ? (
+                    <img
+                      src={photoPreviewUrl}
+                      alt={name || t.presetForm.photoLabel}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <Loader2 className="w-5 h-5 animate-spin text-slate-400" />
+                  )}
+                </div>
+
+                <div className="grid grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    disabled={saving || aiBusy}
+                    onClick={() => cameraInputRef.current?.click()}
+                    className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 px-2.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 disabled:opacity-50 transition-colors"
+                  >
+                    <Camera className="w-3.5 h-3.5 shrink-0 text-emerald-500" />
+                    <span className="truncate">{t.presetForm.takePhoto}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={saving || aiBusy}
+                    onClick={() => galleryInputRef.current?.click()}
+                    className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 px-2.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 disabled:opacity-50 transition-colors"
+                  >
+                    <ImagePlus className="w-3.5 h-3.5 shrink-0 text-emerald-500" />
+                    <span className="truncate">{t.presetForm.pickGallery}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={saving || aiBusy}
+                    onClick={() => {
+                      setPhoto({ kind: "none" });
+                      setAiState((prev) =>
+                        prev.kind === "error" ? { kind: "idle" } : prev,
+                      );
+                    }}
+                    className="flex items-center justify-center gap-1.5 rounded-xl border border-rose-200 dark:border-rose-500/30 bg-rose-50/70 dark:bg-rose-500/10 hover:bg-rose-100 dark:hover:bg-rose-500/20 px-2.5 py-2 text-xs font-semibold text-rose-600 dark:text-rose-300 disabled:opacity-50 transition-colors"
+                  >
+                    <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{t.presetForm.removePhoto}</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 p-3 space-y-2.5">
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {t.presetForm.photoAttachHint}
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={saving || aiBusy}
+                    onClick={() => cameraInputRef.current?.click()}
+                    className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 disabled:opacity-50 transition-colors"
+                  >
+                    <Camera className="w-3.5 h-3.5 shrink-0 text-emerald-500" />
+                    <span className="truncate">{t.presetForm.takePhoto}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={saving || aiBusy}
+                    onClick={() => galleryInputRef.current?.click()}
+                    className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 disabled:opacity-50 transition-colors"
+                  >
+                    <ImagePlus className="w-3.5 h-3.5 shrink-0 text-emerald-500" />
+                    <span className="truncate">{t.presetForm.pickGallery}</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <input
+              ref={cameraInputRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              onChange={handlePhotoSelected}
+              className="hidden"
+            />
+            <input
+              ref={galleryInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handlePhotoSelected}
+              className="hidden"
+            />
+          </div>
+
           {/* Food Name */}
           <div>
             <label
@@ -228,32 +435,14 @@ export function PresetFormModal({
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
-              disabled={saving || aiBusy}
-              onClick={handleEstimateByName}
+              disabled={saving || aiBusy || photo.kind === "none"}
+              onClick={handleAnalyzePhoto}
               className="flex items-center justify-center gap-1.5 rounded-2xl border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/15 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 px-3 py-2.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 disabled:opacity-50 transition-colors"
-            >
-              {aiState.kind === "estimatingText" ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-              ) : (
-                <Sparkles className="w-3.5 h-3.5 shrink-0" />
-              )}
-              <span className="truncate">
-                {aiState.kind === "estimatingText"
-                  ? t.presetForm.aiEstimating
-                  : t.presetForm.aiEstimateTextBtn}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              disabled={saving || aiBusy}
-              onClick={() => photoInputRef.current?.click()}
-              className="flex items-center justify-center gap-1.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 px-3 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 disabled:opacity-50 transition-colors"
             >
               {aiState.kind === "analyzingPhoto" ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
               ) : (
-                <Camera className="w-3.5 h-3.5 shrink-0 text-emerald-500" />
+                <Sparkles className="w-3.5 h-3.5 shrink-0" />
               )}
               <span className="truncate">
                 {aiState.kind === "analyzingPhoto"
@@ -262,13 +451,23 @@ export function PresetFormModal({
               </span>
             </button>
 
-            <input
-              ref={photoInputRef}
-              type="file"
-              accept="image/*"
-              onChange={handlePhotoSelected}
-              className="hidden"
-            />
+            <button
+              type="button"
+              disabled={saving || aiBusy}
+              onClick={handleEstimateByName}
+              className="flex items-center justify-center gap-1.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 px-3 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 disabled:opacity-50 transition-colors"
+            >
+              {aiState.kind === "estimatingText" ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+              ) : (
+                <Sparkles className="w-3.5 h-3.5 shrink-0 text-emerald-500" />
+              )}
+              <span className="truncate">
+                {aiState.kind === "estimatingText"
+                  ? t.presetForm.aiEstimating
+                  : t.presetForm.aiEstimateTextBtn}
+              </span>
+            </button>
           </div>
 
           {(aiState.kind === "filled" || aiState.kind === "error") && (

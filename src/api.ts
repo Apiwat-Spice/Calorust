@@ -7,6 +7,7 @@ import type {
   FoodLog,
   FoodPreset,
   GeminiAnalysisResult,
+  GeminiQuotaInfo,
   MealType,
   PresetCategory,
   SaveFoodLogInput,
@@ -113,6 +114,16 @@ export function testGeminiConnection(
   modelOverride: string | null = null,
 ): Promise<string> {
   return invoke<string>("test_gemini_connection", {
+    apiKeyOverride,
+    modelOverride,
+  });
+}
+
+export function checkGeminiQuota(
+  apiKeyOverride: string | null,
+  modelOverride: string | null = null,
+): Promise<GeminiQuotaInfo> {
+  return invoke<GeminiQuotaInfo>("check_gemini_quota", {
     apiKeyOverride,
     modelOverride,
   });

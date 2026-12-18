@@ -5,8 +5,11 @@ import {
   ChevronDown,
   ChevronUp,
   Coffee,
+  Copy,
+  ExternalLink,
   Eye,
   EyeOff,
+  Gauge,
   Globe,
   KeyRound,
   Loader2,
@@ -18,6 +21,7 @@ import {
 } from "lucide-react";
 import {
   calculateTdee,
+  checkGeminiQuota,
   formatError,
   getGoal,
   saveSettings,
@@ -30,6 +34,7 @@ import type {
   AppSettings,
   DailyGoal,
   FitnessGoal,
+  GeminiQuotaInfo,
   Gender,
   Language,
   TdeeResult,
@@ -65,6 +70,12 @@ const FITNESS_GOALS: readonly FitnessGoal[] = ["lose", "maintain", "gain"];
 type BannerState =
   | { kind: "idle" }
   | { kind: "success"; text: string }
+  | { kind: "error"; text: string };
+
+type QuotaState =
+  | { kind: "idle" }
+  | { kind: "loading" }
+  | { kind: "loaded"; info: GeminiQuotaInfo }
   | { kind: "error"; text: string };
 
 function normalizeModel(model: string | undefined): AllowedGeminiModel {
@@ -113,6 +124,8 @@ export function SettingsView({
   const [savingAi, setSavingAi] = useState(false);
   const [testingAi, setTestingAi] = useState(false);
   const [aiBanner, setAiBanner] = useState<BannerState>({ kind: "idle" });
+  const [quotaState, setQuotaState] = useState<QuotaState>({ kind: "idle" });
+  const [copiedUsageUrl, setCopiedUsageUrl] = useState(false);
 
   // Goal section
   const [goal, setGoal] = useState<DailyGoal>({
@@ -145,6 +158,12 @@ export function SettingsView({
       setGeminiModel(normalizeModel(settings.geminiModel));
     }
   }, [settings?.geminiModel]);
+
+  useEffect(() => {
+    if (!copiedUsageUrl) return;
+    const timer = window.setTimeout(() => setCopiedUsageUrl(false), 2000);
+    return () => window.clearTimeout(timer);
+  }, [copiedUsageUrl]);
 
   useEffect(() => {
     let cancelled = false;
@@ -212,6 +231,33 @@ export function SettingsView({
       });
     } finally {
       setTestingAi(false);
+    }
+  }
+
+  async function handleCheckQuota() {
+    setQuotaState({ kind: "loading" });
+    setCopiedUsageUrl(false);
+    try {
+      const trimmedKey = apiKeyInput.trim();
+      const info = await checkGeminiQuota(
+        trimmedKey.length > 0 ? trimmedKey : null,
+        geminiModel,
+      );
+      setQuotaState({ kind: "loaded", info });
+    } catch (err: unknown) {
+      setQuotaState({
+        kind: "error",
+        text: formatError(err, t.common.unknownError),
+      });
+    }
+  }
+
+  async function handleCopyUsageUrl(url: string) {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedUsageUrl(true);
+    } catch {
+      // Clipboard API may be restricted in some webviews
     }
   }
 
@@ -302,6 +348,9 @@ export function SettingsView({
             text: t.settingsView.keyNotSet,
             cls: "bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300",
           };
+
+  const hasEffectiveApiKey =
+    Boolean(settings?.hasApiKey) || apiKeyInput.trim().length > 0;
 
   const currentTheme: ThemeMode = settings?.theme ?? "system";
 
@@ -526,6 +575,160 @@ export function SettingsView({
               {t.common.save}
             </button>
           </div>
+
+          {hasEffectiveApiKey && (
+            <button
+              type="button"
+              disabled={quotaState.kind === "loading"}
+              onClick={handleCheckQuota}
+              className="w-full flex items-center justify-center gap-1.5 rounded-2xl border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50/70 dark:bg-emerald-500/10 hover:bg-emerald-100 dark:hover:bg-emerald-500/20 py-2.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 disabled:opacity-50 transition-colors"
+            >
+              {quotaState.kind === "loading" ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Gauge className="w-3.5 h-3.5" />
+              )}
+              {quotaState.kind === "loading"
+                ? t.settingsView.checkingTokens
+                : t.settingsView.checkTokens}
+            </button>
+          )}
+
+          {quotaState.kind === "error" && (
+            <div className="rounded-2xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 px-3.5 py-2.5 text-xs text-rose-700 dark:text-rose-300">
+              {quotaState.text}
+            </div>
+          )}
+
+          {quotaState.kind === "loaded" && (
+            <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 p-3.5 space-y-3 text-xs">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                    {t.settingsView.quotaTitle}
+                  </p>
+                  <p className="font-bold text-slate-900 dark:text-white truncate">
+                    {quotaState.info.modelDisplayName}
+                  </p>
+                </div>
+                <span className="shrink-0 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-2 py-0.5 text-[10px] font-mono text-slate-600 dark:text-slate-300">
+                  {quotaState.info.model}
+                </span>
+              </div>
+
+              {/* Verified Model Context Limits */}
+              <div className="grid grid-cols-2 gap-2">
+                <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700/70 px-3 py-2">
+                  <p className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                    {t.settingsView.quotaInputLimit}
+                  </p>
+                  <p className="text-xs font-bold tabular-nums text-slate-900 dark:text-white mt-0.5">
+                    {quotaState.info.inputTokenLimit.toLocaleString()}{" "}
+                    <span className="text-[10px] font-normal text-slate-400">
+                      {t.settingsView.quotaTokensUnit}
+                    </span>
+                  </p>
+                </div>
+                <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700/70 px-3 py-2">
+                  <p className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                    {t.settingsView.quotaOutputLimit}
+                  </p>
+                  <p className="text-xs font-bold tabular-nums text-slate-900 dark:text-white mt-0.5">
+                    {quotaState.info.outputTokenLimit.toLocaleString()}{" "}
+                    <span className="text-[10px] font-normal text-slate-400">
+                      {t.settingsView.quotaTokensUnit}
+                    </span>
+                  </p>
+                </div>
+              </div>
+
+              {/* In-App Tracked Usage */}
+              <div className="grid grid-cols-2 gap-2">
+                <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700/70 px-3 py-2 space-y-0.5">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400 truncate">
+                      {t.settingsView.quotaTodayUsage}
+                    </span>
+                    <span className="text-[10px] font-semibold tabular-nums text-emerald-600 dark:text-emerald-400 shrink-0">
+                      {t.settingsView.quotaRequests(
+                        quotaState.info.todayRequests,
+                      )}
+                    </span>
+                  </div>
+                  <p className="text-xs font-bold tabular-nums text-slate-900 dark:text-white">
+                    {quotaState.info.todayTotalTokens.toLocaleString()}{" "}
+                    <span className="text-[10px] font-normal text-slate-400">
+                      {t.settingsView.quotaTokensUnit}
+                    </span>
+                  </p>
+                  <p className="text-[10px] tabular-nums text-slate-500 dark:text-slate-400">
+                    {t.settingsView.quotaPromptShort}{" "}
+                    {quotaState.info.todayPromptTokens.toLocaleString()} ·{" "}
+                    {t.settingsView.quotaOutputShort}{" "}
+                    {quotaState.info.todayOutputTokens.toLocaleString()}
+                  </p>
+                </div>
+
+                <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700/70 px-3 py-2 space-y-0.5">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400 truncate">
+                      {t.settingsView.quotaAllTimeUsage}
+                    </span>
+                    <span className="text-[10px] font-semibold tabular-nums text-slate-600 dark:text-slate-300 shrink-0">
+                      {t.settingsView.quotaRequests(
+                        quotaState.info.totalRequests,
+                      )}
+                    </span>
+                  </div>
+                  <p className="text-xs font-bold tabular-nums text-slate-900 dark:text-white">
+                    {quotaState.info.totalTokens.toLocaleString()}{" "}
+                    <span className="text-[10px] font-normal text-slate-400">
+                      {t.settingsView.quotaTokensUnit}
+                    </span>
+                  </p>
+                </div>
+              </div>
+
+              {/* Honest Server Remaining Quota Notice + Dashboard Link */}
+              {!quotaState.info.serverRemainingSupported && (
+                <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                  {t.settingsView.quotaServerNotice}
+                </p>
+              )}
+
+              <div className="flex items-center gap-2 pt-0.5">
+                <a
+                  href={quotaState.info.usageDashboardUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-emerald-400 px-3 py-2 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 transition-colors"
+                >
+                  <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">
+                    {t.settingsView.openAiStudioUsage}
+                  </span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleCopyUsageUrl(quotaState.info.usageDashboardUrl)
+                  }
+                  className="inline-flex items-center justify-center gap-1 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 px-3 py-2 text-[11px] font-semibold text-slate-600 dark:text-slate-300 transition-colors shrink-0"
+                >
+                  {copiedUsageUrl ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-500" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {copiedUsageUrl
+                      ? t.settingsView.copiedUsageUrl
+                      : t.settingsView.copyUsageUrl}
+                  </span>
+                </button>
+              </div>
+            </div>
+          )}
         </section>
 
         {/* Daily Goal Section */}

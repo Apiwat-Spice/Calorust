@@ -28,9 +28,15 @@ export interface SaveFoodLogInput {
   note: string;
   imageBase64?: string | null;
   keepExistingImage?: boolean;
+  existingImagePath?: string | null;
   presetCategoryId?: number | null;
   presetIcon?: string | null;
 }
+
+export type PhotoAttachment =
+  | { kind: "none" }
+  | { kind: "existing"; path: string; previewUrl: string | null }
+  | { kind: "new"; dataUrl: string };
 
 export interface DailyGoal {
   calories: number;
@@ -64,6 +70,21 @@ export interface GeminiAnalysisResult {
   servingDescription: string;
   confidence: "high" | "medium" | "low";
   notes: string;
+}
+
+export interface GeminiQuotaInfo {
+  model: string;
+  modelDisplayName: string;
+  inputTokenLimit: number;
+  outputTokenLimit: number;
+  todayRequests: number;
+  todayPromptTokens: number;
+  todayOutputTokens: number;
+  todayTotalTokens: number;
+  totalRequests: number;
+  totalTokens: number;
+  serverRemainingSupported: boolean;
+  usageDashboardUrl: string;
 }
 
 export type Gender = "male" | "female";
@@ -148,6 +169,8 @@ export interface SaveFoodPresetInput {
   proteinG: number;
   fatG: number;
   note: string;
+  imageBase64?: string | null;
+  keepExistingImage?: boolean;
 }
 
 export type ActiveTab = "today" | "calendar" | "camera" | "presets" | "settings";

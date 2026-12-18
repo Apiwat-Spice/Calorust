@@ -194,8 +194,7 @@ export function formatMonthYear(
 /** Infers a sensible default meal type from the current local hour. */
 export function inferDefaultMealType(): MealType {
   const hour = new Date().getHours();
-  if (hour >= 5 && hour < 11) return "breakfast";
-  if (hour >= 11 && hour < 15) return "lunch";
-  if (hour >= 17 && hour < 22) return "dinner";
-  return "snack";
+  if (hour < 12) return "breakfast";
+  if (hour < 18) return "lunch";
+  return "dinner";
 }
