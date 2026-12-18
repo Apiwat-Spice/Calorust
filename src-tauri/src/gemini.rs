@@ -10,21 +10,72 @@ use std::time::Duration;
 const GEMINI_API_BASE: &str = "https://generativelanguage.googleapis.com/v1beta/models";
 const REQUEST_TIMEOUT_SECS: u64 = 45;
 
-fn build_food_prompt(note: Option<&str>) -> String {
-    let base = concat!(
-        "You are an expert nutritionist specializing in Thai and international cuisine. ",
-        "Analyze the food in this photo and estimate total nutrition for the visible serving.\n",
-        "Rules:\n",
-        "1. Identify the dish accurately (Thai street food, home-cooked dishes, drinks, or international food).\n",
-        "2. Estimate typical Thai serving sizes (e.g., 1 จาน, 1 ชาม, 1 แก้ว) unless the photo or user note indicates otherwise.\n",
-        "3. Return `name`, `servingDescription`, and brief `notes` in natural Thai.\n",
-        "4. Return realistic non-negative numbers for `calories`, `carbsG`, `proteinG`, and `fatG`.\n",
-        "5. Set `confidence` to one of: \"high\", \"medium\", or \"low\"."
-    );
+fn is_english(language: &str) -> bool {
+    language.trim().eq_ignore_ascii_case("en")
+}
+
+fn build_food_prompt(note: Option<&str>, language: &str) -> String {
+    let base = if is_english(language) {
+        concat!(
+            "You are an expert nutritionist specializing in Thai and international cuisine. ",
+            "Analyze the food in this photo and estimate total nutrition for the visible serving.\n",
+            "Rules:\n",
+            "1. Identify the dish accurately (Thai street food, home-cooked dishes, drinks, or international food).\n",
+            "2. Estimate typical serving sizes (e.g., 1 plate, 1 bowl, 1 cup) unless the photo or user note indicates otherwise.\n",
+            "3. Return `name`, `servingDescription`, and brief `notes` in natural English.\n",
+            "4. Return realistic non-negative numbers for `calories`, `carbsG`, `proteinG`, and `fatG`.\n",
+            "5. Set `confidence` to one of: \"high\", \"medium\", or \"low\"."
+        )
+    } else {
+        concat!(
+            "You are an expert nutritionist specializing in Thai and international cuisine. ",
+            "Analyze the food in this photo and estimate total nutrition for the visible serving.\n",
+            "Rules:\n",
+            "1. Identify the dish accurately (Thai street food, home-cooked dishes, drinks, or international food).\n",
+            "2. Estimate typical Thai serving sizes (e.g., 1 จาน, 1 ชาม, 1 แก้ว) unless the photo or user note indicates otherwise.\n",
+            "3. Return `name`, `servingDescription`, and brief `notes` in natural Thai.\n",
+            "4. Return realistic non-negative numbers for `calories`, `carbsG`, `proteinG`, and `fatG`.\n",
+            "5. Set `confidence` to one of: \"high\", \"medium\", or \"low\"."
+        )
+    };
 
     match note.map(str::trim).filter(|s| !s.is_empty()) {
         Some(extra) => format!("{base}\nUser note (adjust portion/ingredients accordingly): {extra}"),
         None => base.to_string(),
+    }
+}
+
+fn build_text_estimation_prompt(food_name: &str, note: Option<&str>, language: &str) -> String {
+    let base = if is_english(language) {
+        concat!(
+            "You are an expert nutritionist specializing in Thai and international cuisine. ",
+            "Estimate total nutrition for the requested food item and portion.\n",
+            "Rules:\n",
+            "1. Identify the dish accurately (Thai street food, home-cooked dishes, drinks, snacks, or international food).\n",
+            "2. Estimate a typical single serving (e.g., 1 plate, 1 bowl, 1 cup) unless the food name or user note specifies a different portion.\n",
+            "3. Return `name`, `servingDescription`, and brief `notes` in natural English.\n",
+            "4. Return realistic non-negative numbers for `calories`, `carbsG`, `proteinG`, and `fatG`.\n",
+            "5. Set `confidence` to one of: \"high\", \"medium\", or \"low\"."
+        )
+    } else {
+        concat!(
+            "You are an expert nutritionist specializing in Thai and international cuisine. ",
+            "Estimate total nutrition for the requested food item and portion.\n",
+            "Rules:\n",
+            "1. Identify the dish accurately (Thai street food, home-cooked dishes, drinks, snacks, or international food).\n",
+            "2. Estimate a typical Thai serving size (e.g., 1 จาน, 1 ชาม, 1 แก้ว) unless the food name or user note specifies a different portion.\n",
+            "3. Return `name`, `servingDescription`, and brief `notes` in natural Thai.\n",
+            "4. Return realistic non-negative numbers for `calories`, `carbsG`, `proteinG`, and `fatG`.\n",
+            "5. Set `confidence` to one of: \"high\", \"medium\", or \"low\"."
+        )
+    };
+
+    let dish = food_name.trim();
+    match note.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(extra) => format!(
+            "{base}\nFood name: {dish}\nUser note (adjust portion/ingredients accordingly): {extra}"
+        ),
+        None => format!("{base}\nFood name: {dish}"),
     }
 }
 
@@ -190,32 +241,16 @@ pub fn parse_gemini_response(body: &str) -> Result<GeminiAnalysisResult, AppErro
     Ok(parsed)
 }
 
-pub async fn analyze_food_photo(
+async fn send_nutrition_request(
     api_key: &str,
     model: &str,
-    image_base64: &str,
-    note: Option<&str>,
+    parts: Value,
 ) -> Result<GeminiAnalysisResult, AppError> {
-    if api_key.trim().is_empty() {
-        return Err(AppError::MissingApiKey);
-    }
-
-    let jpeg_bytes = compress_to_jpeg(image_base64, DEFAULT_MAX_IMAGE_DIM, DEFAULT_JPEG_QUALITY)?;
-    let encoded_jpeg = BASE64_STANDARD.encode(jpeg_bytes);
-
     let url = format!("{GEMINI_API_BASE}/{model}:generateContent");
     let payload = json!({
         "contents": [{
             "role": "user",
-            "parts": [
-                { "text": build_food_prompt(note) },
-                {
-                    "inlineData": {
-                        "mimeType": "image/jpeg",
-                        "data": encoded_jpeg
-                    }
-                }
-            ]
+            "parts": parts
         }],
         "generationConfig": {
             "temperature": 0.2,
@@ -269,6 +304,54 @@ pub async fn analyze_food_photo(
     }
 
     Err(map_http_error(last_status, model, &last_body))
+}
+
+pub async fn analyze_food_photo(
+    api_key: &str,
+    model: &str,
+    image_base64: &str,
+    note: Option<&str>,
+    language: &str,
+) -> Result<GeminiAnalysisResult, AppError> {
+    if api_key.trim().is_empty() {
+        return Err(AppError::MissingApiKey);
+    }
+
+    let jpeg_bytes = compress_to_jpeg(image_base64, DEFAULT_MAX_IMAGE_DIM, DEFAULT_JPEG_QUALITY)?;
+    let encoded_jpeg = BASE64_STANDARD.encode(jpeg_bytes);
+
+    let parts = json!([
+        { "text": build_food_prompt(note, language) },
+        {
+            "inlineData": {
+                "mimeType": "image/jpeg",
+                "data": encoded_jpeg
+            }
+        }
+    ]);
+
+    send_nutrition_request(api_key, model, parts).await
+}
+
+pub async fn estimate_food_text(
+    api_key: &str,
+    model: &str,
+    food_name: &str,
+    note: Option<&str>,
+    language: &str,
+) -> Result<GeminiAnalysisResult, AppError> {
+    if api_key.trim().is_empty() {
+        return Err(AppError::MissingApiKey);
+    }
+    if food_name.trim().is_empty() {
+        return Err(AppError::Validation("กรุณาระบุชื่ออาหาร".to_string()));
+    }
+
+    let parts = json!([
+        { "text": build_text_estimation_prompt(food_name, note, language) }
+    ]);
+
+    send_nutrition_request(api_key, model, parts).await
 }
 
 pub async fn test_connection(api_key: &str, model: &str) -> Result<String, AppError> {
@@ -422,5 +505,55 @@ mod tests {
             parse_gemini_response(&envelope),
             Err(AppError::GeminiParse(_))
         ));
+    }
+
+    #[test]
+    fn food_prompt_respects_thai_and_english_language() {
+        let th_prompt = build_food_prompt(Some("ไม่ใส่น้ำมัน"), "th");
+        assert!(th_prompt.contains("natural Thai"));
+        assert!(th_prompt.contains("1 จาน"));
+        assert!(th_prompt.contains("ไม่ใส่น้ำมัน"));
+
+        let en_prompt = build_food_prompt(Some("half rice"), "en");
+        assert!(en_prompt.contains("natural English"));
+        assert!(en_prompt.contains("1 plate"));
+        assert!(en_prompt.contains("half rice"));
+
+        let fallback_prompt = build_food_prompt(None, "unknown");
+        assert!(fallback_prompt.contains("natural Thai"));
+    }
+
+    #[test]
+    fn text_estimation_prompt_includes_food_name_note_and_language() {
+        let th_prompt = build_text_estimation_prompt(" ข้าวมันไก่ต้ม ", Some("ไม่เอาหนัง"), "th");
+        assert!(th_prompt.contains("natural Thai"));
+        assert!(th_prompt.contains("Food name: ข้าวมันไก่ต้ม"));
+        assert!(th_prompt.contains("ไม่เอาหนัง"));
+
+        let en_prompt = build_text_estimation_prompt("Grilled Salmon", None, "EN");
+        assert!(en_prompt.contains("natural English"));
+        assert!(en_prompt.contains("Food name: Grilled Salmon"));
+        assert!(!en_prompt.contains("User note"));
+    }
+
+    #[test]
+    fn estimate_food_text_validates_api_key_and_food_name() {
+        let missing_key = tauri::async_runtime::block_on(estimate_food_text(
+            "   ",
+            "gemini-3.5-flash-lite",
+            "Pad Thai",
+            None,
+            "en",
+        ));
+        assert!(matches!(missing_key, Err(AppError::MissingApiKey)));
+
+        let empty_name = tauri::async_runtime::block_on(estimate_food_text(
+            "test-key",
+            "gemini-3.5-flash-lite",
+            "   ",
+            None,
+            "th",
+        ));
+        assert!(matches!(empty_name, Err(AppError::Validation(_))));
     }
 }

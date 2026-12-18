@@ -85,6 +85,62 @@ pub struct SaveFoodLogInput {
     pub note: String,
     pub image_base64: Option<String>,
     pub keep_existing_image: Option<bool>,
+    #[serde(default)]
+    pub preset_category_id: Option<i64>,
+    #[serde(default)]
+    pub preset_icon: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PresetCategory {
+    pub id: i64,
+    pub slug: Option<String>,
+    pub name: String,
+    pub icon: String,
+    pub sort_order: i64,
+    pub is_system: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavePresetCategoryInput {
+    pub id: Option<i64>,
+    pub name: String,
+    pub icon: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FoodPreset {
+    pub id: i64,
+    pub category_id: Option<i64>,
+    pub name: String,
+    pub icon: String,
+    pub calories: f64,
+    pub carbs_g: f64,
+    pub protein_g: f64,
+    pub fat_g: f64,
+    pub note: String,
+    pub image_path: Option<String>,
+    pub usage_count: i64,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveFoodPresetInput {
+    pub id: Option<i64>,
+    pub category_id: Option<i64>,
+    pub name: String,
+    pub icon: String,
+    pub calories: f64,
+    pub carbs_g: f64,
+    pub protein_g: f64,
+    pub fat_g: f64,
+    #[serde(default)]
+    pub note: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -192,6 +248,7 @@ pub struct AppSettings {
     pub api_key_source: String,
     pub gemini_model: String,
     pub theme: String,
+    pub language: String,
 }
 
 #[derive(Debug, Error)]
