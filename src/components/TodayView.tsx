@@ -12,20 +12,21 @@ import {
   Trash2,
   UtensilsCrossed,
 } from "lucide-react";
+import { useI18n } from "../i18n";
 import {
-  MEAL_LABELS,
   MEAL_ORDER,
   STATUS_DOT_CLASS,
   type DayDetail,
   type DaySummary,
   type FoodLog,
   type MealType,
+  type ResolvedTheme,
 } from "../types";
 import {
-  THAI_WEEKDAYS_SHORT,
   addDays,
-  formatThaiDateShort,
+  formatDateShort,
   getWeekDates,
+  getWeekdaysShort,
   parseIsoDate,
   todayIso,
 } from "../utils/date";
@@ -40,8 +41,8 @@ interface TodayViewProps {
   weekSummaries: DaySummary[];
   loading: boolean;
   error: string | null;
-  isDark: boolean;
-  onToggleTheme: () => void;
+  resolvedTheme: ResolvedTheme;
+  onCycleTheme: () => void;
   onAddFood: () => void;
   onEditFood: (log: FoodLog) => void;
   onDeleteFood: (id: number) => Promise<void>;
@@ -54,6 +55,12 @@ const MEAL_ICON: Record<MealType, typeof Coffee> = {
   snack: Cookie,
 };
 
+const NEXT_THEME_KEY: Record<ResolvedTheme, ResolvedTheme> = {
+  light: "latte",
+  latte: "dark",
+  dark: "light",
+};
+
 export function TodayView({
   selectedDate,
   onSelectDate,
@@ -61,18 +68,20 @@ export function TodayView({
   weekSummaries,
   loading,
   error,
-  isDark,
-  onToggleTheme,
+  resolvedTheme,
+  onCycleTheme,
   onAddFood,
   onEditFood,
   onDeleteFood,
 }: TodayViewProps) {
+  const { lang, t } = useI18n();
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const [deletingId, setDeletingId] = useState<number | null>(null);
 
   const today = todayIso();
   const isToday = selectedDate === today;
   const weekDates = useMemo(() => getWeekDates(selectedDate), [selectedDate]);
+  const weekdaysShort = useMemo(() => getWeekdaysShort(lang), [lang]);
 
   const summaryByDate = useMemo(() => {
     const map = new Map<string, DaySummary>();
@@ -109,6 +118,7 @@ export function TodayView({
 
   const summary = dayDetail?.summary;
   const hasLogs = (dayDetail?.logs.length ?? 0) > 0;
+  const nextThemeLabel = t.settingsView.themes[NEXT_THEME_KEY[resolvedTheme]];
 
   return (
     <div className="pb-28">
@@ -117,11 +127,13 @@ export function TodayView({
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
-              CaloriRust
+              {t.common.appName}
             </p>
             <div className="flex items-center gap-2 mt-0.5">
               <h1 className="text-lg font-bold text-slate-900 dark:text-white truncate">
-                {isToday ? `วันนี้ · ${formatThaiDateShort(selectedDate)}` : formatThaiDateShort(selectedDate)}
+                {isToday
+                  ? `${t.common.today} · ${formatDateShort(selectedDate, lang)}`
+                  : formatDateShort(selectedDate, lang)}
               </h1>
               {!isToday && (
                 <button
@@ -129,20 +141,37 @@ export function TodayView({
                   onClick={() => onSelectDate(today)}
                   className="shrink-0 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300 hover:bg-emerald-200 dark:hover:bg-emerald-500/30 transition-colors"
                 >
-                  วันนี้
+                  {t.common.today}
                 </button>
               )}
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onToggleTheme}
-            aria-label={isDark ? "สลับเป็นโหมดสว่าง" : "สลับเป็นโหมดมืด"}
-            className="w-9 h-9 rounded-full flex items-center justify-center bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-          >
-            {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={onAddFood}
+              aria-label={t.todayView.addFoodAria}
+              className="inline-flex items-center gap-1 h-9 px-3 rounded-full bg-emerald-500 hover:bg-emerald-600 active:scale-95 text-white text-xs font-bold shadow-xs shadow-emerald-500/25 transition-all"
+            >
+              <Plus className="w-4 h-4 stroke-[2.5]" />
+              <span>{t.todayView.addFoodButton}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onCycleTheme}
+              aria-label={t.todayView.switchThemeTo(nextThemeLabel)}
+              title={t.todayView.switchThemeTo(nextThemeLabel)}
+              className="w-9 h-9 rounded-full flex items-center justify-center bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            >
+              {resolvedTheme === "light" && <Sun className="w-4 h-4" />}
+              {resolvedTheme === "latte" && (
+                <Coffee className="w-4 h-4 text-emerald-600" />
+              )}
+              {resolvedTheme === "dark" && <Moon className="w-4 h-4" />}
+            </button>
+          </div>
         </div>
 
         {/* Weekly Calendar Strip */}
@@ -150,7 +179,7 @@ export function TodayView({
           <button
             type="button"
             onClick={() => onSelectDate(addDays(selectedDate, -7))}
-            aria-label="สัปดาห์ก่อนหน้า"
+            aria-label={t.todayView.prevWeek}
             className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-800/80 transition-colors"
           >
             <ChevronLeft className="w-4 h-4" />
@@ -178,10 +207,12 @@ export function TodayView({
                 >
                   <span
                     className={`text-[10px] font-medium ${
-                      isSelected ? "text-emerald-50" : "text-slate-400 dark:text-slate-500"
+                      isSelected
+                        ? "text-emerald-50"
+                        : "text-slate-400 dark:text-slate-500"
                     }`}
                   >
-                    {THAI_WEEKDAYS_SHORT[idx]}
+                    {weekdaysShort[idx]}
                   </span>
                   <span className="text-sm font-bold tabular-nums mt-0.5 leading-none">
                     {dayNum}
@@ -203,7 +234,7 @@ export function TodayView({
           <button
             type="button"
             onClick={() => onSelectDate(addDays(selectedDate, 7))}
-            aria-label="สัปดาห์ถัดไป"
+            aria-label={t.todayView.nextWeek}
             className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-800/80 transition-colors"
           >
             <ChevronRight className="w-4 h-4" />
@@ -222,7 +253,7 @@ export function TodayView({
         <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 shadow-xs">
           {loading && !summary ? (
             <div className="h-64 flex items-center justify-center text-sm text-slate-400">
-              กำลังโหลดข้อมูล...
+              {t.common.loading}
             </div>
           ) : summary ? (
             <div className="space-y-5">
@@ -247,10 +278,10 @@ export function TodayView({
               <Camera className="w-6 h-6" />
             </div>
             <h2 className="mt-3 text-base font-semibold text-slate-900 dark:text-white">
-              ยังไม่มีรายการอาหารวันนี้
+              {t.todayView.emptyTitle}
             </h2>
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              ถ่ายรูปอาหารให้ Gemini ช่วยคำนวณแคลอรี่และสารอาหาร หรือกรอกเองได้เลย
+              {t.todayView.emptySubtitle}
             </p>
             <button
               type="button"
@@ -258,7 +289,7 @@ export function TodayView({
               className="mt-4 inline-flex items-center gap-1.5 px-4 py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-600 active:scale-[0.98] text-white text-sm font-semibold shadow-sm shadow-emerald-500/25 transition-all"
             >
               <Plus className="w-4 h-4" />
-              เพิ่มอาหารมื้อแรก
+              {t.todayView.addFirstMeal}
             </button>
           </section>
         ) : (
@@ -268,7 +299,10 @@ export function TodayView({
               if (items.length === 0) return null;
 
               const MealIcon = MEAL_ICON[mealType];
-              const mealCalories = items.reduce((acc, item) => acc + item.calories, 0);
+              const mealCalories = items.reduce(
+                (acc, item) => acc + item.calories,
+                0,
+              );
 
               return (
                 <div
@@ -281,14 +315,14 @@ export function TodayView({
                         <MealIcon className="w-4 h-4" />
                       </span>
                       <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                        {MEAL_LABELS[mealType]}
+                        {t.meals[mealType]}
                       </h2>
                       <span className="text-xs text-slate-400 dark:text-slate-500">
                         ({items.length})
                       </span>
                     </div>
                     <span className="text-xs font-bold text-slate-700 dark:text-slate-300 tabular-nums">
-                      {Math.round(mealCalories).toLocaleString()} kcal
+                      {Math.round(mealCalories).toLocaleString()} {t.common.kcal}
                     </span>
                   </div>
 
@@ -307,7 +341,10 @@ export function TodayView({
                             onClick={() => onEditFood(log)}
                             className="flex items-start gap-3 flex-1 min-w-0 text-left"
                           >
-                            <FoodThumbnail imagePath={log.imagePath} alt={log.name} />
+                            <FoodThumbnail
+                              imagePath={log.imagePath}
+                              alt={log.name}
+                            />
                             <div className="min-w-0 flex-1">
                               <div className="flex items-start justify-between gap-2">
                                 <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">
@@ -316,20 +353,21 @@ export function TodayView({
                                 <span className="shrink-0 text-sm font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
                                   {Math.round(log.calories).toLocaleString()}
                                   <span className="text-[10px] font-medium text-slate-400 ml-0.5">
-                                    kcal
+                                    {t.common.kcal}
                                   </span>
                                 </span>
                               </div>
 
                               <div className="flex flex-wrap items-center gap-1.5 mt-1.5 text-[11px] font-medium tabular-nums">
                                 <span className="px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300">
-                                  C {Math.round(log.carbsG)}g
+                                  {t.common.carbsShort} {Math.round(log.carbsG)}g
                                 </span>
                                 <span className="px-2 py-0.5 rounded-md bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300">
-                                  P {Math.round(log.proteinG)}g
+                                  {t.common.proteinShort}{" "}
+                                  {Math.round(log.proteinG)}g
                                 </span>
                                 <span className="px-2 py-0.5 rounded-md bg-violet-50 dark:bg-violet-500/15 text-violet-700 dark:text-violet-300">
-                                  F {Math.round(log.fatG)}g
+                                  {t.common.fatShort} {Math.round(log.fatG)}g
                                 </span>
                               </div>
 
@@ -350,7 +388,9 @@ export function TodayView({
                                   onClick={() => handleConfirmDelete(log.id)}
                                   className="px-2 py-1 rounded-lg bg-rose-500 text-white text-[11px] font-semibold hover:bg-rose-600 disabled:opacity-50"
                                 >
-                                  {isDeleting ? "กำลังลบ" : "ลบ"}
+                                  {isDeleting
+                                    ? t.common.deleting
+                                    : t.common.delete}
                                 </button>
                                 <button
                                   type="button"
@@ -358,14 +398,16 @@ export function TodayView({
                                   onClick={() => setConfirmDeleteId(null)}
                                   className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[11px] font-medium"
                                 >
-                                  ยกเลิก
+                                  {t.common.cancel}
                                 </button>
                               </div>
                             ) : (
                               <button
                                 type="button"
                                 onClick={() => setConfirmDeleteId(log.id)}
-                                aria-label={`ลบ ${log.name}`}
+                                aria-label={t.todayView.deleteItemAria(
+                                  log.name,
+                                )}
                                 className="p-1.5 rounded-xl text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors"
                               >
                                 <Trash2 className="w-4 h-4" />

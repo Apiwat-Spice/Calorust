@@ -1,9 +1,12 @@
+import { useI18n } from "../i18n";
+
 interface CalorieRingProps {
   consumed: number;
   goal: number;
 }
 
 export function CalorieRing({ consumed, goal }: CalorieRingProps) {
+  const { t } = useI18n();
   const safeGoal = Math.max(1, goal);
   const ratio = consumed / safeGoal;
   const clamped = Math.min(1, Math.max(0, ratio));
@@ -18,13 +21,16 @@ export function CalorieRing({ consumed, goal }: CalorieRingProps) {
 
   return (
     <div className="flex flex-col items-center">
-      <div className="relative flex items-center justify-center" style={{ width: size, height: size }}>
+      <div
+        className="relative flex items-center justify-center"
+        style={{ width: size, height: size }}
+      >
         <svg
           width={size}
           height={size}
           viewBox={`0 0 ${size} ${size}`}
           className="-rotate-90"
-          aria-label={`แคลอรี่ที่ทาน ${Math.round(consumed)} จากเป้าหมาย ${Math.round(goal)} กิโลแคลอรี่`}
+          aria-label={t.ring.ariaLabel(consumed, goal)}
         >
           <circle
             cx={size / 2}
@@ -44,9 +50,7 @@ export function CalorieRing({ consumed, goal }: CalorieRingProps) {
             strokeDasharray={circumference}
             strokeDashoffset={dashOffset}
             className={`transition-all duration-500 ease-out ${
-              isOver
-                ? "stroke-rose-500"
-                : "stroke-emerald-500"
+              isOver ? "stroke-rose-500" : "stroke-emerald-500"
             }`}
           />
         </svg>
@@ -59,7 +63,7 @@ export function CalorieRing({ consumed, goal }: CalorieRingProps) {
                 : "text-slate-500 dark:text-slate-400"
             }`}
           >
-            {isOver ? "เกินเป้า" : "คงเหลือ"}
+            {isOver ? t.ring.over : t.ring.remaining}
           </span>
           <span
             className={`text-3xl font-bold tracking-tight tabular-nums leading-tight mt-0.5 ${
@@ -71,10 +75,11 @@ export function CalorieRing({ consumed, goal }: CalorieRingProps) {
             {diff.toLocaleString()}
           </span>
           <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500 uppercase tracking-wider">
-            kcal
+            {t.common.kcal}
           </span>
           <div className="mt-1.5 px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-[11px] font-medium text-slate-600 dark:text-slate-300 tabular-nums">
-            {Math.round(consumed).toLocaleString()} / {Math.round(goal).toLocaleString()}
+            {Math.round(consumed).toLocaleString()} /{" "}
+            {Math.round(goal).toLocaleString()}
           </div>
         </div>
       </div>

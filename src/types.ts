@@ -28,6 +28,8 @@ export interface SaveFoodLogInput {
   note: string;
   imageBase64?: string | null;
   keepExistingImage?: boolean;
+  presetCategoryId?: number | null;
+  presetIcon?: string | null;
 }
 
 export interface DailyGoal {
@@ -90,7 +92,11 @@ export interface TdeeResult {
   recommendedGoal: DailyGoal;
 }
 
-export type ThemeMode = "light" | "dark" | "system";
+export type ThemeMode = "light" | "dark" | "latte" | "system";
+
+export type ResolvedTheme = "light" | "latte" | "dark";
+
+export type Language = "th" | "en";
 
 export interface AppSettings {
   geminiApiKeyMasked: string;
@@ -98,9 +104,53 @@ export interface AppSettings {
   apiKeySource: "settings" | "env" | "none";
   geminiModel: string;
   theme: ThemeMode;
+  language: Language;
 }
 
-export type ActiveTab = "today" | "calendar" | "settings";
+export interface PresetCategory {
+  id: number;
+  slug: string | null;
+  name: string;
+  icon: string;
+  sortOrder: number;
+  isSystem: boolean;
+}
+
+export interface SavePresetCategoryInput {
+  id?: number | null;
+  name: string;
+  icon: string;
+}
+
+export interface FoodPreset {
+  id: number;
+  categoryId: number | null;
+  name: string;
+  icon: string;
+  calories: number;
+  carbsG: number;
+  proteinG: number;
+  fatG: number;
+  note: string;
+  imagePath: string | null;
+  usageCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SaveFoodPresetInput {
+  id?: number | null;
+  categoryId: number | null;
+  name: string;
+  icon: string;
+  calories: number;
+  carbsG: number;
+  proteinG: number;
+  fatG: number;
+  note: string;
+}
+
+export type ActiveTab = "today" | "calendar" | "camera" | "presets" | "settings";
 
 export const MEAL_ORDER: readonly MealType[] = [
   "breakfast",
@@ -109,23 +159,9 @@ export const MEAL_ORDER: readonly MealType[] = [
   "snack",
 ];
 
-export const MEAL_LABELS: Record<MealType, string> = {
-  breakfast: "เช้า",
-  lunch: "กลางวัน",
-  dinner: "เย็น",
-  snack: "ของว่าง",
-};
-
 export const STATUS_DOT_CLASS: Record<GoalStatus, string> = {
   onTarget: "bg-emerald-500",
   under: "bg-amber-400",
   over: "bg-rose-500",
   empty: "bg-slate-300 dark:bg-slate-700",
-};
-
-export const STATUS_LABELS: Record<GoalStatus, string> = {
-  onTarget: "ถึงเป้า",
-  under: "ยังไม่ถึงเป้า",
-  over: "เกินเป้า",
-  empty: "ยังไม่มีข้อมูล",
 };

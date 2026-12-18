@@ -1,4 +1,8 @@
+import type { Language, MealType } from "../types";
+
 const THAI_WEEKDAYS_SHORT = ["จ", "อ", "พ", "พฤ", "ศ", "ส", "อา"] as const;
+const EN_WEEKDAYS_SHORT = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
+
 const THAI_WEEKDAYS_BY_JS_DAY = [
   "อา.",
   "จ.",
@@ -7,6 +11,16 @@ const THAI_WEEKDAYS_BY_JS_DAY = [
   "พฤ.",
   "ศ.",
   "ส.",
+] as const;
+
+const EN_WEEKDAYS_BY_JS_DAY = [
+  "Sun",
+  "Mon",
+  "Tue",
+  "Wed",
+  "Thu",
+  "Fri",
+  "Sat",
 ] as const;
 
 const THAI_MONTHS_SHORT = [
@@ -24,6 +38,21 @@ const THAI_MONTHS_SHORT = [
   "ธ.ค.",
 ] as const;
 
+const EN_MONTHS_SHORT = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+] as const;
+
 const THAI_MONTHS_FULL = [
   "มกราคม",
   "กุมภาพันธ์",
@@ -39,7 +68,24 @@ const THAI_MONTHS_FULL = [
   "ธันวาคม",
 ] as const;
 
-export { THAI_WEEKDAYS_SHORT };
+const EN_MONTHS_FULL = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+] as const;
+
+export function getWeekdaysShort(lang: Language): readonly string[] {
+  return lang === "en" ? EN_WEEKDAYS_SHORT : THAI_WEEKDAYS_SHORT;
+}
 
 export function toIsoDate(d: Date): string {
   const year = d.getFullYear();
@@ -107,29 +153,46 @@ export function getMonthGrid(year: number, month: number): CalendarCell[] {
   return cells;
 }
 
-/** e.g. "พฤ. 17 ธ.ค." */
-export function formatThaiDateShort(iso: string): string {
+/** e.g. "พฤ. 17 ธ.ค." (th) or "Thu, Dec 17" (en) */
+export function formatDateShort(iso: string, lang: Language = "th"): string {
   const d = parseIsoDate(iso);
+  if (lang === "en") {
+    const dow = EN_WEEKDAYS_BY_JS_DAY[d.getDay()];
+    const month = EN_MONTHS_SHORT[d.getMonth()];
+    return `${dow}, ${month} ${d.getDate()}`;
+  }
   const dow = THAI_WEEKDAYS_BY_JS_DAY[d.getDay()];
   const month = THAI_MONTHS_SHORT[d.getMonth()];
   return `${dow} ${d.getDate()} ${month}`;
 }
 
-/** e.g. "17 ธ.ค. 2569" */
-export function formatThaiDateWithBeYear(iso: string): string {
+/** e.g. "17 ธ.ค. 2569" (th) or "Dec 17, 2026" (en) */
+export function formatDateFull(iso: string, lang: Language = "th"): string {
   const d = parseIsoDate(iso);
+  if (lang === "en") {
+    const month = EN_MONTHS_SHORT[d.getMonth()];
+    return `${month} ${d.getDate()}, ${d.getFullYear()}`;
+  }
   const month = THAI_MONTHS_SHORT[d.getMonth()];
   return `${d.getDate()} ${month} ${d.getFullYear() + 543}`;
 }
 
-/** e.g. "ธันวาคม 2569" */
-export function formatThaiMonthYear(year: number, month: number): string {
+/** e.g. "ธันวาคม 2569" (th) or "December 2026" (en) */
+export function formatMonthYear(
+  year: number,
+  month: number,
+  lang: Language = "th",
+): string {
+  if (lang === "en") {
+    const label = EN_MONTHS_FULL[month - 1] ?? "";
+    return `${label} ${year}`;
+  }
   const label = THAI_MONTHS_FULL[month - 1] ?? "";
   return `${label} ${year + 543}`;
 }
 
 /** Infers a sensible default meal type from the current local hour. */
-export function inferDefaultMealType(): "breakfast" | "lunch" | "dinner" | "snack" {
+export function inferDefaultMealType(): MealType {
   const hour = new Date().getHours();
   if (hour >= 5 && hour < 11) return "breakfast";
   if (hour >= 11 && hour < 15) return "lunch";

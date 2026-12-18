@@ -1,0 +1,778 @@
+import { createContext, useContext, useMemo, type ReactNode } from "react";
+import type {
+  ActivityLevel,
+  FitnessGoal,
+  GoalStatus,
+  Language,
+  MealType,
+  PresetCategory,
+  ThemeMode,
+} from "./types";
+
+export interface Strings {
+  common: {
+    appName: string;
+    today: string;
+    save: string;
+    saving: string;
+    cancel: string;
+    delete: string;
+    deleting: string;
+    edit: string;
+    add: string;
+    close: string;
+    back: string;
+    loading: string;
+    unknownError: string;
+    kcal: string;
+    gramUnit: string;
+    dayUnit: string;
+    carbs: string;
+    protein: string;
+    fat: string;
+    carbsShort: string;
+    proteinShort: string;
+    fatShort: string;
+    readImageError: string;
+  };
+  nav: {
+    ariaLabel: string;
+    today: string;
+    calendar: string;
+    camera: string;
+    presets: string;
+    settings: string;
+  };
+  meals: Record<MealType, string>;
+  status: Record<GoalStatus, string>;
+  ring: {
+    remaining: string;
+    over: string;
+    ariaLabel: (consumed: number, goal: number) => string;
+  };
+  todayView: {
+    prevWeek: string;
+    nextWeek: string;
+    switchThemeTo: (next: string) => string;
+    addFoodAria: string;
+    addFoodButton: string;
+    emptyTitle: string;
+    emptySubtitle: string;
+    addFirstMeal: string;
+    deleteItemAria: (name: string) => string;
+  };
+  calendarView: {
+    eyebrow: string;
+    prevMonth: string;
+    nextMonth: string;
+    loggedDays: string;
+    avgPerDay: string;
+    onTarget: string;
+    addFoodAria: string;
+    openDay: string;
+    loadingDetail: string;
+    noLogs: string;
+  };
+  cameraTab: {
+    title: string;
+    subtitle: string;
+    initializing: string;
+    flipCamera: string;
+    notePlaceholder: string;
+    shutterAria: string;
+    pickFromDevice: string;
+    manualEntry: string;
+    unavailableTitle: string;
+    unavailableHint: string;
+    retryCamera: string;
+    noCameraSupport: string;
+    permissionDenied: string;
+    cameraErrorFallback: string;
+    captureFailed: string;
+  };
+  presetsView: {
+    eyebrow: string;
+    title: string;
+    newPreset: string;
+    searchPlaceholder: string;
+    allCategory: string;
+    otherCategory: string;
+    addCategory: string;
+    manageCategories: string;
+    quickAddTo: (dateLabel: string) => string;
+    emptyTitle: string;
+    emptySubtitle: string;
+    emptySearch: string;
+    createFirstPreset: string;
+    addButton: string;
+    addedToast: (name: string, meal: string) => string;
+    usedCount: (count: number) => string;
+    categoryModalTitle: string;
+    newCategoryNameLabel: string;
+    newCategoryNamePlaceholder: string;
+    chooseIcon: string;
+    createCategoryBtn: string;
+    existingCategories: string;
+    systemBadge: string;
+    categoryNameRequired: string;
+    deleteCategoryWarning: string;
+  };
+  presetForm: {
+    createTitle: string;
+    editTitle: string;
+    nameLabel: string;
+    namePlaceholder: string;
+    categoryLabel: string;
+    noCategory: string;
+    iconLabel: string;
+    aiEstimateTextBtn: string;
+    aiEstimatePhotoBtn: string;
+    aiEstimating: string;
+    aiNameRequired: string;
+    aiFilledBanner: string;
+    caloriesLabel: string;
+    carbsLabel: string;
+    proteinLabel: string;
+    fatLabel: string;
+    noteLabel: string;
+    notePlaceholder: string;
+    nameRequired: string;
+    savePreset: string;
+  };
+  logModal: {
+    createTitle: string;
+    editTitle: string;
+    hintLabel: string;
+    hintPlaceholder: string;
+    takePhoto: string;
+    pickGallery: string;
+    aiWillAnalyze: string;
+    manualEntry: string;
+    quickPickTitle: string;
+    quickPickEmpty: string;
+    quickLogTapHint: string;
+    analyzingTitle: string;
+    analyzingDefaultSubtitle: string;
+    analyzingNotePrefix: string;
+    aiFailedPrefix: string;
+    aiFailedSuffix: string;
+    confidence: Record<"high" | "medium" | "low", string>;
+    estimatedServing: string;
+    mealLabel: string;
+    nameLabel: string;
+    namePlaceholder: string;
+    caloriesLabel: string;
+    carbsLabel: string;
+    proteinLabel: string;
+    fatLabel: string;
+    noteLabel: string;
+    notePlaceholder: string;
+    reanalyzeWithNote: string;
+    nameRequired: string;
+    autoSavePresetHint: string;
+    presetCategoryOptional: string;
+    presetIconOptional: string;
+    autoCategoryOption: string;
+  };
+  settingsView: {
+    eyebrow: string;
+    title: string;
+    geminiKeyTitle: string;
+    geminiKeySubtitle: string;
+    keyConfiguredInApp: string;
+    keyFromEnv: string;
+    keyNotSet: string;
+    currentKeyPrefix: string;
+    newKeyLabel: string;
+    showKey: string;
+    hideKey: string;
+    modelLabel: string;
+    models: Record<string, string>;
+    testConnection: string;
+    aiSaved: string;
+    dailyGoalTitle: string;
+    ratioModeActive: string;
+    switchToRatioMode: string;
+    caloriesGoalLabel: string;
+    ratioPresets: readonly { label: string; c: number; p: number; f: number }[];
+    ratioSumLabel: (sum: number) => string;
+    ratioSumMustBe100: (sum: number) => string;
+    goalSaved: string;
+    saveGoal: string;
+    tdeeTitle: string;
+    male: string;
+    female: string;
+    ageLabel: string;
+    weightLabel: string;
+    heightLabel: string;
+    activityLabel: string;
+    activities: Record<ActivityLevel, string>;
+    fitnessGoals: Record<FitnessGoal, string>;
+    calculateTdee: string;
+    recommendedPrefix: string;
+    applyGoal: string;
+    tdeeApplied: string;
+    languageTitle: string;
+    languageSubtitle: string;
+    themeTitle: string;
+    themes: Record<ThemeMode, string>;
+  };
+  systemCategories: Record<string, string>;
+}
+
+const TH_STRINGS: Strings = {
+  common: {
+    appName: "CaloriRust",
+    today: "วันนี้",
+    save: "บันทึก",
+    saving: "กำลังบันทึก...",
+    cancel: "ยกเลิก",
+    delete: "ลบ",
+    deleting: "กำลังลบ",
+    edit: "แก้ไข",
+    add: "เพิ่ม",
+    close: "ปิดหน้าต่าง",
+    back: "ย้อนกลับ",
+    loading: "กำลังโหลดข้อมูล...",
+    unknownError: "เกิดข้อผิดพลาดที่ไม่ทราบสาเหตุ",
+    kcal: "kcal",
+    gramUnit: "ก.",
+    dayUnit: "วัน",
+    carbs: "คาร์บ",
+    protein: "โปรตีน",
+    fat: "ไขมัน",
+    carbsShort: "C",
+    proteinShort: "P",
+    fatShort: "F",
+    readImageError: "ไม่สามารถอ่านไฟล์รูปภาพได้",
+  },
+  nav: {
+    ariaLabel: "เมนูหลัก",
+    today: "วันนี้",
+    calendar: "ปฏิทิน",
+    camera: "กล้อง",
+    presets: "เมนูประจำ",
+    settings: "ตั้งค่า",
+  },
+  meals: {
+    breakfast: "เช้า",
+    lunch: "กลางวัน",
+    dinner: "เย็น",
+    snack: "ของว่าง",
+  },
+  status: {
+    onTarget: "ถึงเป้า",
+    under: "ยังไม่ถึงเป้า",
+    over: "เกินเป้า",
+    empty: "ยังไม่มีข้อมูล",
+  },
+  ring: {
+    remaining: "คงเหลือ",
+    over: "เกินเป้า",
+    ariaLabel: (consumed, goal) =>
+      `แคลอรี่ที่ทาน ${Math.round(consumed)} จากเป้าหมาย ${Math.round(goal)} กิโลแคลอรี่`,
+  },
+  todayView: {
+    prevWeek: "สัปดาห์ก่อนหน้า",
+    nextWeek: "สัปดาห์ถัดไป",
+    switchThemeTo: (next) => `สลับเป็นธีม${next}`,
+    addFoodAria: "เพิ่มรายการอาหาร",
+    addFoodButton: "เพิ่ม",
+    emptyTitle: "ยังไม่มีรายการอาหารวันนี้",
+    emptySubtitle:
+      "ถ่ายรูปอาหารให้ Gemini ช่วยคำนวณแคลอรี่และสารอาหาร หรือเลือกจากเมนูประจำได้เลย",
+    addFirstMeal: "เพิ่มอาหารมื้อแรก",
+    deleteItemAria: (name) => `ลบ ${name}`,
+  },
+  calendarView: {
+    eyebrow: "ปฏิทินการกิน",
+    prevMonth: "เดือนก่อนหน้า",
+    nextMonth: "เดือนถัดไป",
+    loggedDays: "วันที่บันทึก",
+    avgPerDay: "เฉลี่ย/วัน",
+    onTarget: "ถึงเป้า",
+    addFoodAria: "เพิ่มอาหารวันนี้",
+    openDay: "เปิดดูวันนี้",
+    loadingDetail: "กำลังโหลดรายละเอียด...",
+    noLogs: "ยังไม่มีรายการอาหารในวันนี้",
+  },
+  cameraTab: {
+    title: "ถ่ายรูปอาหาร",
+    subtitle: "เล็งอาหารให้อยู่ในกรอบ แล้วกดชัตเตอร์ให้ AI วิเคราะห์",
+    initializing: "กำลังเปิดกล้อง...",
+    flipCamera: "สลับกล้องหน้า/หลัง",
+    notePlaceholder: "ใส่โน้ต เช่น กินครึ่งจาน, ไม่เอาหนัง, หวาน 25%",
+    shutterAria: "ถ่ายรูปอาหาร",
+    pickFromDevice: "เลือกรูปจากเครื่อง",
+    manualEntry: "กรอกเอง",
+    unavailableTitle: "ไม่สามารถเปิดกล้องได้",
+    unavailableHint:
+      "คุณยังสามารถเลือกรูปอาหารจากเครื่องให้ Gemini วิเคราะห์ หรือกรอกรายการอาหารเองได้ทันที",
+    retryCamera: "ลองเปิดกล้องอีกครั้ง",
+    noCameraSupport: "เบราว์เซอร์หรืออุปกรณ์นี้ไม่รองรับการเปิดกล้องโดยตรง",
+    permissionDenied: "ยังไม่ได้รับอนุญาตให้เข้าถึงกล้อง กรุณาอนุญาตสิทธิ์กล้องหรือเลือกรูปจากเครื่อง",
+    cameraErrorFallback: "ไม่พบกล้องที่พร้อมใช้งานบนอุปกรณ์นี้",
+    captureFailed: "ไม่สามารถจับภาพจากกล้องได้ ลองใหม่อีกครั้ง",
+  },
+  presetsView: {
+    eyebrow: "บันทึกด่วน",
+    title: "เมนูประจำ",
+    newPreset: "สร้างเมนู",
+    searchPlaceholder: "ค้นหาเมนูประจำ...",
+    allCategory: "ทั้งหมด",
+    otherCategory: "อื่นๆ",
+    addCategory: "หมวดหมู่",
+    manageCategories: "จัดการหมวดหมู่",
+    quickAddTo: (dateLabel) => `กด + เพื่อเพิ่มลง ${dateLabel} มื้อ:`,
+    emptyTitle: "ยังไม่มีเมนูประจำ",
+    emptySubtitle:
+      "สร้างเมนูที่กินบ่อย หรือบันทึกอาหารจากหน้าแรก ระบบจะจำเก็บไว้ให้กดเพิ่มใน 1 แตะ",
+    emptySearch: "ไม่พบเมนูประจำที่ตรงกับคำค้นหา",
+    createFirstPreset: "สร้างเมนูประจำแรก",
+    addButton: "เพิ่ม",
+    addedToast: (name, meal) => `เพิ่ม ${name} ลงมื้อ${meal}แล้ว`,
+    usedCount: (count) => `ใช้ ${count} ครั้ง`,
+    categoryModalTitle: "จัดการหมวดหมู่",
+    newCategoryNameLabel: "ชื่อหมวดหมู่ใหม่",
+    newCategoryNamePlaceholder: "เช่น อาหารคลีน, ผลไม้, กาแฟ",
+    chooseIcon: "เลือกไอคอน",
+    createCategoryBtn: "เพิ่มหมวดหมู่",
+    existingCategories: "หมวดหมู่ที่มีอยู่",
+    systemBadge: "ค่าเริ่มต้น",
+    categoryNameRequired: "กรุณาระบุชื่อหมวดหมู่",
+    deleteCategoryWarning: "ลบแล้วเมนูในหมวดนี้จะย้ายไปอยู่ที่ อื่นๆ",
+  },
+  presetForm: {
+    createTitle: "สร้างเมนูประจำ",
+    editTitle: "แก้ไขเมนูประจำ",
+    nameLabel: "ชื่อเมนู",
+    namePlaceholder: "เช่น อกไก่ย่างข้าวกล้อง",
+    categoryLabel: "หมวดหมู่",
+    noCategory: "ไม่ระบุหมวดหมู่ (อื่นๆ)",
+    iconLabel: "ไอคอน",
+    aiEstimateTextBtn: "AI ช่วยคำนวณจากชื่อ",
+    aiEstimatePhotoBtn: "ถ่าย/เลือกรูปให้ AI กรอก",
+    aiEstimating: "AI กำลังประเมิน...",
+    aiNameRequired: "กรุณาพิมพ์ชื่อเมนูก่อนให้ AI ช่วยคำนวณ",
+    aiFilledBanner: "AI กรอกค่าสารอาหารให้แล้ว สามารถปรับแก้ก่อนบันทึกได้",
+    caloriesLabel: "แคลอรี่ (kcal)",
+    carbsLabel: "คาร์บ (ก.)",
+    proteinLabel: "โปรตีน (ก.)",
+    fatLabel: "ไขมัน (ก.)",
+    noteLabel: "โน้ตเพิ่มเติม",
+    notePlaceholder: "เช่น 1 จานมาตรฐาน, หวานน้อย",
+    nameRequired: "กรุณาระบุชื่อเมนู",
+    savePreset: "บันทึกเมนูประจำ",
+  },
+  logModal: {
+    createTitle: "บันทึกอาหาร",
+    editTitle: "แก้ไขรายการอาหาร",
+    hintLabel: "โน้ตเพิ่มเติมให้ AI (ไม่บังคับ)",
+    hintPlaceholder: "เช่น กินครึ่งจาน, ไม่เอาหนัง, ข้าวน้อย, หวาน 25%",
+    takePhoto: "ถ่ายรูปอาหาร",
+    pickGallery: "เลือกรูปจากเครื่อง",
+    aiWillAnalyze: "ให้ AI วิเคราะห์",
+    manualEntry: "กรอกอาหารเอง",
+    quickPickTitle: "เลือกจากเมนูประจำ",
+    quickPickEmpty: "ยังไม่มีเมนูประจำ",
+    quickLogTapHint: "แตะ + เพื่อเพิ่มทันที หรือแตะชื่อเพื่อแก้ไขก่อน",
+    analyzingTitle: "Gemini กำลังวิเคราะห์อาหาร...",
+    analyzingDefaultSubtitle: "กำลังประเมินแคลอรี่ คาร์บ โปรตีน และไขมัน",
+    analyzingNotePrefix: "โน้ต:",
+    aiFailedPrefix: "AI วิเคราะห์ไม่สำเร็จ:",
+    aiFailedSuffix: "(คุณสามารถกรอกเองหรือลองวิเคราะห์ใหม่ได้)",
+    confidence: {
+      high: "ความมั่นใจสูง",
+      medium: "ความมั่นใจปานกลาง",
+      low: "ความมั่นใจต่ำ · ควรตรวจแก้",
+    },
+    estimatedServing: "ปริมาณที่ประเมิน:",
+    mealLabel: "มื้ออาหาร",
+    nameLabel: "ชื่ออาหาร",
+    namePlaceholder: "เช่น ข้าวกะเพราไก่ไข่ดาว",
+    caloriesLabel: "แคลอรี่ (kcal)",
+    carbsLabel: "คาร์บ (ก.)",
+    proteinLabel: "โปรตีน (ก.)",
+    fatLabel: "ไขมัน (ก.)",
+    noteLabel: "โน้ตเพิ่มเติม",
+    notePlaceholder: "เช่น กินครึ่งจาน ไม่เอาหนัง",
+    reanalyzeWithNote: "วิเคราะห์ใหม่พร้อมโน้ต",
+    nameRequired: "กรุณาระบุชื่ออาหาร",
+    autoSavePresetHint: "บันทึกเข้าเมนูประจำให้อัตโนมัติ",
+    presetCategoryOptional: "หมวดหมู่เมนูประจำ (ไม่บังคับ)",
+    presetIconOptional: "ไอคอนเมนูประจำ",
+    autoCategoryOption: "อัตโนมัติ (ตามค่าเริ่มต้น)",
+  },
+  settingsView: {
+    eyebrow: "การตั้งค่า",
+    title: "เป้าหมาย · ภาษา · ธีม · AI",
+    geminiKeyTitle: "Gemini API Key",
+    geminiKeySubtitle: "รับคีย์ฟรีได้ที่ aistudio.google.com/apikey",
+    keyConfiguredInApp: "ตั้งค่าแล้วในแอป",
+    keyFromEnv: "ใช้จาก .env",
+    keyNotSet: "ยังไม่ได้ตั้งค่า",
+    currentKeyPrefix: "คีย์ปัจจุบัน:",
+    newKeyLabel: "ใส่ Gemini API Key ใหม่",
+    showKey: "แสดงคีย์",
+    hideKey: "ซ่อนคีย์",
+    modelLabel: "โมเดล AI",
+    models: {
+      "gemini-3.5-flash-lite": "Gemini 3.5 Flash Lite (แนะนำ · เร็วและฟรี)",
+      "gemini-flash-lite-latest": "Gemini Flash Lite Latest (อัปเดตอัตโนมัติ)",
+      "gemini-3.1-flash-lite": "Gemini 3.1 Flash Lite (สำรอง)",
+    },
+    testConnection: "ทดสอบการเชื่อมต่อ",
+    aiSaved: "บันทึกการตั้งค่า Gemini เรียบร้อยแล้ว",
+    dailyGoalTitle: "เป้าหมายรายวัน",
+    ratioModeActive: "โหมดสัดส่วน %",
+    switchToRatioMode: "สลับเป็นโหมด %",
+    caloriesGoalLabel: "เป้าหมายแคลอรี่ (kcal/วัน)",
+    ratioPresets: [
+      { label: "สมดุล 45/30/25", c: 45, p: 30, f: 25 },
+      { label: "โปรตีนสูง 35/40/25", c: 35, p: 40, f: 25 },
+      { label: "คาร์บต่ำ 20/35/45", c: 20, p: 35, f: 45 },
+    ],
+    ratioSumLabel: (sum) => `รวม ${sum}% ${sum === 100 ? "✓" : "(ต้องเท่ากับ 100%)"}`,
+    ratioSumMustBe100: (sum) => `ผลรวมสัดส่วนต้องเท่ากับ 100% (ตอนนี้ ${sum}%)`,
+    goalSaved: "บันทึกเป้าหมายรายวันแล้ว",
+    saveGoal: "บันทึกเป้าหมาย",
+    tdeeTitle: "ตัวช่วยคำนวณ TDEE",
+    male: "ชาย",
+    female: "หญิง",
+    ageLabel: "อายุ (ปี)",
+    weightLabel: "น้ำหนัก (กก.)",
+    heightLabel: "ส่วนสูง (ซม.)",
+    activityLabel: "ระดับกิจกรรม",
+    activities: {
+      sedentary: "นั่งทำงานเป็นหลัก (ไม่ออกกำลังกาย)",
+      light: "ออกกำลังกายเบาๆ (1–3 วัน/สัปดาห์)",
+      moderate: "ออกกำลังกายปานกลาง (3–5 วัน/สัปดาห์)",
+      active: "ออกกำลังกายหนัก (6–7 วัน/สัปดาห์)",
+      veryActive: "ออกกำลังกายหนักมาก / งานใช้แรง",
+    },
+    fitnessGoals: {
+      lose: "ลดไขมัน",
+      maintain: "คงน้ำหนัก",
+      gain: "เพิ่มกล้ามเนื้อ",
+    },
+    calculateTdee: "คำนวณ TDEE",
+    recommendedPrefix: "แนะนำ:",
+    applyGoal: "ใช้เป้าหมายนี้",
+    tdeeApplied: "นำเป้าหมายจาก TDEE มาใช้งานแล้ว",
+    languageTitle: "ภาษา",
+    languageSubtitle: "เปลี่ยนภาษาการแสดงผลทั้งแอป",
+    themeTitle: "ธีมสี",
+    themes: {
+      light: "สว่าง",
+      latte: "ลาเต้",
+      dark: "มืด",
+      system: "ตามระบบ",
+    },
+  },
+  systemCategories: {
+    main: "อาหาร",
+    soup: "ซุป",
+    snack: "ขนม",
+    dessert: "ของหวาน",
+    drink: "เครื่องดื่ม",
+  },
+};
+
+const EN_STRINGS: Strings = {
+  common: {
+    appName: "CaloriRust",
+    today: "Today",
+    save: "Save",
+    saving: "Saving...",
+    cancel: "Cancel",
+    delete: "Delete",
+    deleting: "Deleting",
+    edit: "Edit",
+    add: "Add",
+    close: "Close",
+    back: "Back",
+    loading: "Loading...",
+    unknownError: "An unknown error occurred",
+    kcal: "kcal",
+    gramUnit: "g",
+    dayUnit: "d",
+    carbs: "Carbs",
+    protein: "Protein",
+    fat: "Fat",
+    carbsShort: "C",
+    proteinShort: "P",
+    fatShort: "F",
+    readImageError: "Unable to read image file",
+  },
+  nav: {
+    ariaLabel: "Main navigation",
+    today: "Today",
+    calendar: "Calendar",
+    camera: "Camera",
+    presets: "Presets",
+    settings: "Settings",
+  },
+  meals: {
+    breakfast: "Breakfast",
+    lunch: "Lunch",
+    dinner: "Dinner",
+    snack: "Snack",
+  },
+  status: {
+    onTarget: "On target",
+    under: "Under goal",
+    over: "Over goal",
+    empty: "No logs",
+  },
+  ring: {
+    remaining: "Remaining",
+    over: "Over goal",
+    ariaLabel: (consumed, goal) =>
+      `Consumed ${Math.round(consumed)} of ${Math.round(goal)} kcal goal`,
+  },
+  todayView: {
+    prevWeek: "Previous week",
+    nextWeek: "Next week",
+    switchThemeTo: (next) => `Switch to ${next} theme`,
+    addFoodAria: "Log food",
+    addFoodButton: "Log",
+    emptyTitle: "No meals logged yet",
+    emptySubtitle:
+      "Snap a food photo for Gemini AI analysis, pick from your presets, or enter manually.",
+    addFirstMeal: "Log first meal",
+    deleteItemAria: (name) => `Delete ${name}`,
+  },
+  calendarView: {
+    eyebrow: "Food Calendar",
+    prevMonth: "Previous month",
+    nextMonth: "Next month",
+    loggedDays: "Logged Days",
+    avgPerDay: "Avg / Day",
+    onTarget: "On Target",
+    addFoodAria: "Add food for this date",
+    openDay: "Open Day",
+    loadingDetail: "Loading details...",
+    noLogs: "No meals logged on this day",
+  },
+  cameraTab: {
+    title: "Food Camera",
+    subtitle: "Frame your meal and tap shutter for instant AI nutrition",
+    initializing: "Starting camera...",
+    flipCamera: "Switch camera",
+    notePlaceholder: "Optional note e.g. half portion, no skin, 25% sweet",
+    shutterAria: "Capture food photo",
+    pickFromDevice: "Choose Photo",
+    manualEntry: "Manual",
+    unavailableTitle: "Camera Unavailable",
+    unavailableHint:
+      "You can still pick a food photo from your device for Gemini AI analysis or enter it manually.",
+    retryCamera: "Retry Camera",
+    noCameraSupport: "This browser or device does not support live camera capture.",
+    permissionDenied: "Camera permission was denied. Allow camera access or pick a photo.",
+    cameraErrorFallback: "No available camera was found on this device.",
+    captureFailed: "Could not capture frame from camera. Please try again.",
+  },
+  presetsView: {
+    eyebrow: "Quick Log",
+    title: "Presets",
+    newPreset: "New Preset",
+    searchPlaceholder: "Search presets...",
+    allCategory: "All",
+    otherCategory: "Other",
+    addCategory: "Category",
+    manageCategories: "Manage categories",
+    quickAddTo: (dateLabel) => `Tap + to log to ${dateLabel} as:`,
+    emptyTitle: "No presets yet",
+    emptySubtitle:
+      "Create your favorite foods or log any meal — it auto-saves here for 1-tap logging.",
+    emptySearch: "No presets match your search",
+    createFirstPreset: "Create first preset",
+    addButton: "Add",
+    addedToast: (name, meal) => `Added ${name} to ${meal}`,
+    usedCount: (count) => `${count}x`,
+    categoryModalTitle: "Manage Categories",
+    newCategoryNameLabel: "New Category Name",
+    newCategoryNamePlaceholder: "e.g. Clean Food, Fruit, Coffee",
+    chooseIcon: "Choose Icon",
+    createCategoryBtn: "Add Category",
+    existingCategories: "Existing Categories",
+    systemBadge: "Default",
+    categoryNameRequired: "Please enter a category name",
+    deleteCategoryWarning: "Deleting moves its presets to Other",
+  },
+  presetForm: {
+    createTitle: "New Preset",
+    editTitle: "Edit Preset",
+    nameLabel: "Food Name",
+    namePlaceholder: "e.g. Grilled Chicken & Rice",
+    categoryLabel: "Category",
+    noCategory: "Uncategorized (Other)",
+    iconLabel: "Icon",
+    aiEstimateTextBtn: "AI Estimate by Name",
+    aiEstimatePhotoBtn: "Fill with AI Photo",
+    aiEstimating: "AI estimating...",
+    aiNameRequired: "Enter a food name first for AI estimation",
+    aiFilledBanner: "AI filled nutrition values — feel free to tweak before saving.",
+    caloriesLabel: "Calories (kcal)",
+    carbsLabel: "Carbs (g)",
+    proteinLabel: "Protein (g)",
+    fatLabel: "Fat (g)",
+    noteLabel: "Note",
+    notePlaceholder: "e.g. 1 regular bowl, less sweet",
+    nameRequired: "Please enter a food name",
+    savePreset: "Save Preset",
+  },
+  logModal: {
+    createTitle: "Log Food",
+    editTitle: "Edit Food Log",
+    hintLabel: "Extra hint for AI (optional)",
+    hintPlaceholder: "e.g. half portion, no skin, less rice, 25% sweet",
+    takePhoto: "Take Photo",
+    pickGallery: "Choose Photo",
+    aiWillAnalyze: "Analyze with AI",
+    manualEntry: "Enter Manually",
+    quickPickTitle: "Quick Pick from Presets",
+    quickPickEmpty: "No presets saved yet",
+    quickLogTapHint: "Tap + to log instantly, or tap item to review",
+    analyzingTitle: "Gemini is analyzing your meal...",
+    analyzingDefaultSubtitle: "Estimating calories, carbs, protein, and fat",
+    analyzingNotePrefix: "Note:",
+    aiFailedPrefix: "AI analysis failed:",
+    aiFailedSuffix: "(You can enter manually or retry analysis)",
+    confidence: {
+      high: "High confidence",
+      medium: "Medium confidence",
+      low: "Low confidence · please review",
+    },
+    estimatedServing: "Estimated serving:",
+    mealLabel: "Meal",
+    nameLabel: "Food Name",
+    namePlaceholder: "e.g. Chicken Basil with Fried Egg",
+    caloriesLabel: "Calories (kcal)",
+    carbsLabel: "Carbs (g)",
+    proteinLabel: "Protein (g)",
+    fatLabel: "Fat (g)",
+    noteLabel: "Note",
+    notePlaceholder: "e.g. half portion, no skin",
+    reanalyzeWithNote: "Re-analyze with Note",
+    nameRequired: "Please enter a food name",
+    autoSavePresetHint: "Auto-saved to Presets",
+    presetCategoryOptional: "Preset Category (optional)",
+    presetIconOptional: "Preset Icon",
+    autoCategoryOption: "Auto (default)",
+  },
+  settingsView: {
+    eyebrow: "Settings",
+    title: "Goals · Language · Theme · AI",
+    geminiKeyTitle: "Gemini API Key",
+    geminiKeySubtitle: "Get a free key at aistudio.google.com/apikey",
+    keyConfiguredInApp: "Saved in app",
+    keyFromEnv: "From .env",
+    keyNotSet: "Not set",
+    currentKeyPrefix: "Current key:",
+    newKeyLabel: "Enter new Gemini API Key",
+    showKey: "Show key",
+    hideKey: "Hide key",
+    modelLabel: "AI Model",
+    models: {
+      "gemini-3.5-flash-lite": "Gemini 3.5 Flash Lite (Recommended · Fast & Free)",
+      "gemini-flash-lite-latest": "Gemini Flash Lite Latest (Auto-updated)",
+      "gemini-3.1-flash-lite": "Gemini 3.1 Flash Lite (Fallback)",
+    },
+    testConnection: "Test Connection",
+    aiSaved: "Gemini settings saved",
+    dailyGoalTitle: "Daily Goal",
+    ratioModeActive: "Ratio % Mode",
+    switchToRatioMode: "Switch to % Mode",
+    caloriesGoalLabel: "Daily Calories Goal (kcal/day)",
+    ratioPresets: [
+      { label: "Balanced 45/30/25", c: 45, p: 30, f: 25 },
+      { label: "High Protein 35/40/25", c: 35, p: 40, f: 25 },
+      { label: "Low Carb 20/35/45", c: 20, p: 35, f: 45 },
+    ],
+    ratioSumLabel: (sum) => `Total ${sum}% ${sum === 100 ? "✓" : "(must equal 100%)"}`,
+    ratioSumMustBe100: (sum) => `Macro percentages must total 100% (currently ${sum}%)`,
+    goalSaved: "Daily goal saved",
+    saveGoal: "Save Goal",
+    tdeeTitle: "TDEE Calculator",
+    male: "Male",
+    female: "Female",
+    ageLabel: "Age (yrs)",
+    weightLabel: "Weight (kg)",
+    heightLabel: "Height (cm)",
+    activityLabel: "Activity Level",
+    activities: {
+      sedentary: "Sedentary (little or no exercise)",
+      light: "Lightly active (1–3 days/week)",
+      moderate: "Moderately active (3–5 days/week)",
+      active: "Very active (6–7 days/week)",
+      veryActive: "Extra active / physical job",
+    },
+    fitnessGoals: {
+      lose: "Fat Loss",
+      maintain: "Maintain",
+      gain: "Lean Bulk",
+    },
+    calculateTdee: "Calculate TDEE",
+    recommendedPrefix: "Recommended:",
+    applyGoal: "Use This Goal",
+    tdeeApplied: "Applied TDEE recommended goal",
+    languageTitle: "Language",
+    languageSubtitle: "Switch display language across the app",
+    themeTitle: "Theme",
+    themes: {
+      light: "Light",
+      latte: "Latte",
+      dark: "Dark",
+      system: "System",
+    },
+  },
+  systemCategories: {
+    main: "Food",
+    soup: "Soup",
+    snack: "Snack",
+    dessert: "Dessert",
+    drink: "Drink",
+  },
+};
+
+export function getStrings(lang: Language): Strings {
+  return lang === "en" ? EN_STRINGS : TH_STRINGS;
+}
+
+interface I18nContextValue {
+  lang: Language;
+  t: Strings;
+  categoryLabel: (category: Pick<PresetCategory, "slug" | "name">) => string;
+}
+
+const I18nContext = createContext<I18nContextValue>({
+  lang: "th",
+  t: TH_STRINGS,
+  categoryLabel: (cat) =>
+    (cat.slug && TH_STRINGS.systemCategories[cat.slug]) || cat.name,
+});
+
+export function I18nProvider({
+  language,
+  children,
+}: {
+  language: Language;
+  children: ReactNode;
+}) {
+  const value = useMemo<I18nContextValue>(() => {
+    const t = getStrings(language);
+    return {
+      lang: language,
+      t,
+      categoryLabel: (cat) =>
+        (cat.slug && t.systemCategories[cat.slug]) || cat.name,
+    };
+  }, [language]);
+
+  return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
+}
+
+export function useI18n(): I18nContextValue {
+  return useContext(I18nContext);
+}

@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
-import { CalendarDays, Camera, Flame, Plus, Settings } from "lucide-react";
+import {
+  BookOpen,
+  CalendarDays,
+  Camera,
+  Flame,
+  Settings,
+} from "lucide-react";
 import {
   deleteFoodLog,
   formatError,
@@ -9,35 +15,78 @@ import {
   saveSettings,
 } from "./api";
 import { CalendarView } from "./components/CalendarView";
-import { LogFoodModal } from "./components/LogFoodModal";
+import { CameraTabView } from "./components/CameraTabView";
+import {
+  LogFoodModal,
+  type InitialPhotoPayload,
+} from "./components/LogFoodModal";
+import { PresetsView } from "./components/PresetsView";
 import { SettingsView } from "./components/SettingsView";
 import { TodayView } from "./components/TodayView";
+import { I18nProvider, useI18n } from "./i18n";
 import type {
   ActiveTab,
   AppSettings,
   DayDetail,
   DaySummary,
   FoodLog,
+  Language,
+  ResolvedTheme,
   ThemeMode,
 } from "./types";
 import { getWeekDates, todayIso } from "./utils/date";
 
 type ModalState =
   | { kind: "closed" }
-  | { kind: "create"; date: string }
+  | {
+      kind: "create";
+      date: string;
+      initialPhoto?: InitialPhotoPayload;
+      initialManualNote?: string;
+    }
   | { kind: "edit"; log: FoodLog };
 
-function resolveIsDark(theme: ThemeMode): boolean {
-  if (theme === "dark") return true;
-  if (theme === "light") return false;
-  return window.matchMedia("(prefers-color-scheme: dark)").matches;
+function resolveTheme(theme: ThemeMode): ResolvedTheme {
+  if (theme === "latte") return "latte";
+  if (theme === "dark") return "dark";
+  if (theme === "light") return "light";
+  return window.matchMedia("(prefers-color-scheme: dark)").matches
+    ? "dark"
+    : "light";
 }
 
-export function App() {
+function applyThemeClasses(resolved: ResolvedTheme) {
+  const root = document.documentElement;
+  root.classList.toggle("dark", resolved === "dark");
+  root.classList.toggle("latte", resolved === "latte");
+}
+
+function nextCycleTheme(current: ResolvedTheme): ThemeMode {
+  if (current === "light") return "latte";
+  if (current === "latte") return "dark";
+  return "light";
+}
+
+interface AppShellProps {
+  settings: AppSettings | null;
+  resolvedTheme: ResolvedTheme;
+  onSettingsUpdated: (next: AppSettings) => void;
+  onLanguageChange: (lang: Language) => void;
+  onThemeChange: (theme: ThemeMode) => void;
+  onCycleTheme: () => void;
+}
+
+function AppShell({
+  settings,
+  resolvedTheme,
+  onSettingsUpdated,
+  onLanguageChange,
+  onThemeChange,
+  onCycleTheme,
+}: AppShellProps) {
+  const { t } = useI18n();
   const [activeTab, setActiveTab] = useState<ActiveTab>("today");
   const [selectedDate, setSelectedDate] = useState<string>(() => todayIso());
-  const [settings, setSettings] = useState<AppSettings | null>(null);
-  const [isDark, setIsDark] = useState<boolean>(() => resolveIsDark("system"));
 
   const [dayDetail, setDayDetail] = useState<DayDetail | null>(null);
   const [weekSummaries, setWeekSummaries] = useState<DaySummary[]>([]);
@@ -47,55 +96,26 @@ export function App() {
 
   const [modal, setModal] = useState<ModalState>({ kind: "closed" });
 
-  // Load settings on mount
-  useEffect(() => {
-    let cancelled = false;
-    getSettings()
-      .then((s) => {
-        if (!cancelled) setSettings(s);
-      })
-      .catch(() => {
-        // Fallback to default system theme if backend unavailable
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  // Sync HTML dark class with theme setting & system preference
-  const themeMode: ThemeMode = settings?.theme ?? "system";
-  useEffect(() => {
-    const apply = () => {
-      const dark = resolveIsDark(themeMode);
-      setIsDark(dark);
-      document.documentElement.classList.toggle("dark", dark);
-    };
-    apply();
-
-    if (themeMode !== "system") return;
-    const mq = window.matchMedia("(prefers-color-scheme: dark)");
-    mq.addEventListener("change", apply);
-    return () => mq.removeEventListener("change", apply);
-  }, [themeMode]);
-
-  // Load selected day detail + weekly strip summaries
-  const loadDayData = useCallback(async (date: string) => {
-    setLoadingDay(true);
-    setDayError(null);
-    const weekDates = getWeekDates(date);
-    try {
-      const [detail, summaries] = await Promise.all([
-        getDayDetail(date),
-        getRangeSummaries(weekDates[0], weekDates[weekDates.length - 1]),
-      ]);
-      setDayDetail(detail);
-      setWeekSummaries(summaries);
-    } catch (err: unknown) {
-      setDayError(formatError(err));
-    } finally {
-      setLoadingDay(false);
-    }
-  }, []);
+  const loadDayData = useCallback(
+    async (date: string) => {
+      setLoadingDay(true);
+      setDayError(null);
+      const weekDates = getWeekDates(date);
+      try {
+        const [detail, summaries] = await Promise.all([
+          getDayDetail(date),
+          getRangeSummaries(weekDates[0], weekDates[weekDates.length - 1]),
+        ]);
+        setDayDetail(detail);
+        setWeekSummaries(summaries);
+      } catch (err: unknown) {
+        setDayError(formatError(err, t.common.unknownError));
+      } finally {
+        setLoadingDay(false);
+      }
+    },
+    [t.common.unknownError],
+  );
 
   useEffect(() => {
     void loadDayData(selectedDate);
@@ -103,22 +123,6 @@ export function App() {
 
   function triggerRefresh() {
     setRefreshKey((k) => k + 1);
-  }
-
-  async function handleToggleTheme() {
-    const nextTheme: ThemeMode = isDark ? "light" : "dark";
-    setIsDark(!isDark);
-    document.documentElement.classList.toggle("dark", !isDark);
-    try {
-      const updated = await saveSettings({
-        geminiApiKey: null,
-        geminiModel: null,
-        theme: nextTheme,
-      });
-      setSettings(updated);
-    } catch {
-      // Keep local toggle even if save fails
-    }
   }
 
   async function handleDeleteFood(id: number) {
@@ -137,8 +141,8 @@ export function App() {
             weekSummaries={weekSummaries}
             loading={loadingDay}
             error={dayError}
-            isDark={isDark}
-            onToggleTheme={handleToggleTheme}
+            resolvedTheme={resolvedTheme}
+            onCycleTheme={onCycleTheme}
             onAddFood={() => setModal({ kind: "create", date: selectedDate })}
             onEditFood={(log) => setModal({ kind: "edit", log })}
             onDeleteFood={handleDeleteFood}
@@ -160,41 +164,96 @@ export function App() {
           />
         )}
 
+        {activeTab === "camera" && (
+          <CameraTabView
+            selectedDate={selectedDate}
+            onCapturedPhoto={(imageDataUrl, note) => {
+              setActiveTab("today");
+              setModal({
+                kind: "create",
+                date: selectedDate,
+                initialPhoto: { imageDataUrl, hint: note },
+              });
+            }}
+            onManualEntry={(note) => {
+              setActiveTab("today");
+              setModal({
+                kind: "create",
+                date: selectedDate,
+                initialManualNote: note,
+              });
+            }}
+          />
+        )}
+
+        {activeTab === "presets" && (
+          <PresetsView
+            selectedDate={selectedDate}
+            refreshKey={refreshKey}
+            onPresetLogged={() => {
+              triggerRefresh();
+            }}
+          />
+        )}
+
         {activeTab === "settings" && (
           <SettingsView
             settings={settings}
-            onSettingsUpdated={setSettings}
+            onSettingsUpdated={onSettingsUpdated}
+            onLanguageChange={onLanguageChange}
+            onThemeChange={onThemeChange}
             onGoalUpdated={triggerRefresh}
           />
         )}
 
-        {/* Floating Add Button */}
-        <div className="fixed bottom-20 left-1/2 -translate-x-1/2 w-full max-w-md pointer-events-none z-30 px-4 flex justify-end">
-          <button
-            type="button"
-            onClick={() => setModal({ kind: "create", date: selectedDate })}
-            aria-label="เพิ่มรายการอาหาร"
-            className="pointer-events-auto flex items-center gap-1.5 h-14 px-5 rounded-full bg-emerald-500 hover:bg-emerald-600 active:scale-95 text-white shadow-lg shadow-emerald-500/35 transition-all"
-          >
-            <Plus className="w-5 h-5 stroke-[2.5]" />
-            <Camera className="w-5 h-5" />
-          </button>
-        </div>
-
-        {/* Bottom Navigation */}
+        {/* 5-Tab Bottom Navigation with Elevated Center Camera Button */}
         <nav
-          aria-label="เมนูหลัก"
+          aria-label={t.nav.ariaLabel}
           className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200/80 dark:border-slate-800/80 safe-bottom"
         >
-          <div className="grid grid-cols-3 pt-2 pb-1 px-2">
+          <div className="grid grid-cols-5 items-end pt-1.5 pb-1 px-1">
             {(
               [
-                { id: "today", label: "วันนี้", icon: Flame },
-                { id: "calendar", label: "ปฏิทิน", icon: CalendarDays },
-                { id: "settings", label: "ตั้งค่า", icon: Settings },
+                { id: "today", label: t.nav.today, icon: Flame },
+                { id: "calendar", label: t.nav.calendar, icon: CalendarDays },
+                { id: "camera", label: t.nav.camera, icon: Camera },
+                { id: "presets", label: t.nav.presets, icon: BookOpen },
+                { id: "settings", label: t.nav.settings, icon: Settings },
               ] as const
             ).map(({ id, label, icon: Icon }) => {
               const active = activeTab === id;
+
+              if (id === "camera") {
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setActiveTab("camera")}
+                    aria-label={label}
+                    className="flex flex-col items-center justify-center -mt-5 pb-0.5 group"
+                  >
+                    <span
+                      className={`w-13 h-13 rounded-full flex items-center justify-center text-white shadow-lg transition-all active:scale-95 ${
+                        active
+                          ? "bg-emerald-600 ring-4 ring-emerald-500/25 shadow-emerald-600/40"
+                          : "bg-emerald-500 group-hover:bg-emerald-600 shadow-emerald-500/35"
+                      }`}
+                    >
+                      <Icon className="w-6 h-6 stroke-[2.2]" />
+                    </span>
+                    <span
+                      className={`text-[10px] font-semibold mt-1 ${
+                        active
+                          ? "text-emerald-600 dark:text-emerald-400"
+                          : "text-slate-500 dark:text-slate-400"
+                      }`}
+                    >
+                      {label}
+                    </span>
+                  </button>
+                );
+              }
+
               return (
                 <button
                   key={id}
@@ -209,7 +268,9 @@ export function App() {
                   <Icon
                     className={`w-5 h-5 ${active ? "stroke-[2.4]" : "stroke-[1.8]"}`}
                   />
-                  <span className="text-[11px] font-semibold">{label}</span>
+                  <span className="text-[10px] font-semibold truncate max-w-full px-0.5">
+                    {label}
+                  </span>
                 </button>
               );
             })}
@@ -220,6 +281,12 @@ export function App() {
           <LogFoodModal
             date={modal.kind === "create" ? modal.date : modal.log.date}
             editingLog={modal.kind === "edit" ? modal.log : null}
+            initialPhoto={
+              modal.kind === "create" ? (modal.initialPhoto ?? null) : null
+            }
+            initialManualNote={
+              modal.kind === "create" ? (modal.initialManualNote ?? null) : null
+            }
             onClose={() => setModal({ kind: "closed" })}
             onSaved={() => {
               setModal({ kind: "closed" });
@@ -229,6 +296,120 @@ export function App() {
         )}
       </div>
     </div>
+  );
+}
+
+export function App() {
+  const [settings, setSettings] = useState<AppSettings | null>(null);
+  const [themeOverride, setThemeOverride] = useState<ThemeMode | null>(null);
+  const [langOverride, setLangOverride] = useState<Language | null>(null);
+  const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>(() =>
+    resolveTheme("system"),
+  );
+
+  // Load settings on mount
+  useEffect(() => {
+    let cancelled = false;
+    getSettings()
+      .then((s) => {
+        if (!cancelled) {
+          setSettings(s);
+          setThemeOverride(null);
+          setLangOverride(null);
+        }
+      })
+      .catch(() => {
+        // Fallback to defaults if backend unavailable
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const themeMode: ThemeMode = themeOverride ?? settings?.theme ?? "system";
+  const language: Language = langOverride ?? settings?.language ?? "th";
+
+  // Sync HTML classes (`dark` / `latte`) & `lang` attribute
+  useEffect(() => {
+    const apply = () => {
+      const nextResolved = resolveTheme(themeMode);
+      setResolvedTheme(nextResolved);
+      applyThemeClasses(nextResolved);
+    };
+    apply();
+
+    if (themeMode !== "system") return;
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    mq.addEventListener("change", apply);
+    return () => mq.removeEventListener("change", apply);
+  }, [themeMode]);
+
+  useEffect(() => {
+    document.documentElement.lang = language;
+  }, [language]);
+
+  async function handleThemeChange(nextTheme: ThemeMode) {
+    setThemeOverride(nextTheme);
+    const nextResolved = resolveTheme(nextTheme);
+    setResolvedTheme(nextResolved);
+    applyThemeClasses(nextResolved);
+    try {
+      const updated = await saveSettings({
+        geminiApiKey: null,
+        geminiModel: null,
+        theme: nextTheme,
+        language: null,
+      });
+      setSettings(updated);
+      setThemeOverride(null);
+    } catch {
+      // Keep optimistic theme override
+    }
+  }
+
+  function handleCycleTheme() {
+    void handleThemeChange(nextCycleTheme(resolvedTheme));
+  }
+
+  async function handleLanguageChange(nextLanguage: Language) {
+    setLangOverride(nextLanguage);
+    try {
+      const updated = await saveSettings({
+        geminiApiKey: null,
+        geminiModel: null,
+        theme: null,
+        language: nextLanguage,
+      });
+      setSettings(updated);
+      setLangOverride(null);
+    } catch {
+      // Keep optimistic language override
+    }
+  }
+
+  return (
+    <I18nProvider language={language}>
+      <AppShell
+        settings={
+          settings
+            ? {
+                ...settings,
+                theme: themeMode,
+                language,
+              }
+            : null
+        }
+        resolvedTheme={resolvedTheme}
+        onSettingsUpdated={(next) => {
+          setSettings(next);
+          setThemeOverride(null);
+          setLangOverride(null);
+        }}
+        onLanguageChange={handleLanguageChange}
+        onThemeChange={handleThemeChange}
+        onCycleTheme={handleCycleTheme}
+      />
+    </I18nProvider>
   );
 }
 
