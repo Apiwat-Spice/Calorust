@@ -445,7 +445,7 @@ export function LogFoodModal({
         break;
       case "existing":
         imageBase64 = null;
-        keepExistingImage = editingLog !== null;
+        keepExistingImage = true;
         existingImagePath = photo.path;
         break;
       default: {
