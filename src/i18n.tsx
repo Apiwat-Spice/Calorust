@@ -120,6 +120,11 @@ export interface Strings {
   presetForm: {
     createTitle: string;
     editTitle: string;
+    photoLabel: string;
+    photoAttachHint: string;
+    takePhoto: string;
+    pickGallery: string;
+    removePhoto: string;
     nameLabel: string;
     namePlaceholder: string;
     categoryLabel: string;
@@ -129,6 +134,7 @@ export interface Strings {
     aiEstimatePhotoBtn: string;
     aiEstimating: string;
     aiNameRequired: string;
+    aiPhotoRequired: string;
     aiFilledBanner: string;
     caloriesLabel: string;
     carbsLabel: string;
@@ -146,7 +152,10 @@ export interface Strings {
     hintPlaceholder: string;
     takePhoto: string;
     pickGallery: string;
-    aiWillAnalyze: string;
+    attachPhotoHint: string;
+    photoLabel: string;
+    removePhoto: string;
+    analyzePhotoWithAi: string;
     manualEntry: string;
     quickPickTitle: string;
     quickPickEmpty: string;
@@ -189,6 +198,21 @@ export interface Strings {
     modelLabel: string;
     models: Record<string, string>;
     testConnection: string;
+    checkTokens: string;
+    checkingTokens: string;
+    quotaTitle: string;
+    quotaInputLimit: string;
+    quotaOutputLimit: string;
+    quotaTodayUsage: string;
+    quotaAllTimeUsage: string;
+    quotaTokensUnit: string;
+    quotaRequests: (count: number) => string;
+    quotaPromptShort: string;
+    quotaOutputShort: string;
+    quotaServerNotice: string;
+    openAiStudioUsage: string;
+    copyUsageUrl: string;
+    copiedUsageUrl: string;
     aiSaved: string;
     dailyGoalTitle: string;
     ratioModeActive: string;
@@ -298,7 +322,7 @@ const TH_STRINGS: Strings = {
   },
   cameraTab: {
     title: "ถ่ายรูปอาหาร",
-    subtitle: "เล็งอาหารให้อยู่ในกรอบ แล้วกดชัตเตอร์ให้ AI วิเคราะห์",
+    subtitle: "เล็งอาหารให้อยู่ในกรอบ แล้วกดชัตเตอร์เพื่อถ่ายรูป",
     initializing: "กำลังเปิดกล้อง...",
     flipCamera: "สลับกล้องหน้า/หลัง",
     notePlaceholder: "ใส่โน้ต เช่น กินครึ่งจาน, ไม่เอาหนัง, หวาน 25%",
@@ -307,7 +331,7 @@ const TH_STRINGS: Strings = {
     manualEntry: "กรอกเอง",
     unavailableTitle: "ไม่สามารถเปิดกล้องได้",
     unavailableHint:
-      "คุณยังสามารถเลือกรูปอาหารจากเครื่องให้ Gemini วิเคราะห์ หรือกรอกรายการอาหารเองได้ทันที",
+      "คุณยังสามารถเลือกรูปอาหารจากเครื่อง หรือกรอกรายการอาหารเองได้ทันที",
     retryCamera: "ลองเปิดกล้องอีกครั้ง",
     noCameraSupport: "เบราว์เซอร์หรืออุปกรณ์นี้ไม่รองรับการเปิดกล้องโดยตรง",
     permissionDenied: "ยังไม่ได้รับอนุญาตให้เข้าถึงกล้อง กรุณาอนุญาตสิทธิ์กล้องหรือเลือกรูปจากเครื่อง",
@@ -345,15 +369,21 @@ const TH_STRINGS: Strings = {
   presetForm: {
     createTitle: "สร้างเมนูประจำ",
     editTitle: "แก้ไขเมนูประจำ",
+    photoLabel: "รูปภาพอาหาร (ไม่บังคับ)",
+    photoAttachHint: "แนบรูปเพื่อแสดงในเมนูประจำและหน้าวันนี้ หรือกดให้ AI อ่านรูปได้ภายหลัง",
+    takePhoto: "ถ่ายรูป",
+    pickGallery: "เลือกรูป",
+    removePhoto: "ลบรูป",
     nameLabel: "ชื่อเมนู",
     namePlaceholder: "เช่น อกไก่ย่างข้าวกล้อง",
     categoryLabel: "หมวดหมู่",
     noCategory: "ไม่ระบุหมวดหมู่ (อื่นๆ)",
     iconLabel: "ไอคอน",
     aiEstimateTextBtn: "AI ช่วยคำนวณจากชื่อ",
-    aiEstimatePhotoBtn: "ถ่าย/เลือกรูปให้ AI กรอก",
+    aiEstimatePhotoBtn: "ให้ AI อ่านรูป",
     aiEstimating: "AI กำลังประเมิน...",
     aiNameRequired: "กรุณาพิมพ์ชื่อเมนูก่อนให้ AI ช่วยคำนวณ",
+    aiPhotoRequired: "กรุณาแนบรูปภาพก่อนให้ AI อ่านรูป",
     aiFilledBanner: "AI กรอกค่าสารอาหารให้แล้ว สามารถปรับแก้ก่อนบันทึกได้",
     caloriesLabel: "แคลอรี่ (kcal)",
     carbsLabel: "คาร์บ (ก.)",
@@ -367,11 +397,14 @@ const TH_STRINGS: Strings = {
   logModal: {
     createTitle: "บันทึกอาหาร",
     editTitle: "แก้ไขรายการอาหาร",
-    hintLabel: "โน้ตเพิ่มเติมให้ AI (ไม่บังคับ)",
+    hintLabel: "โน้ตเพิ่มเติม (ไม่บังคับ)",
     hintPlaceholder: "เช่น กินครึ่งจาน, ไม่เอาหนัง, ข้าวน้อย, หวาน 25%",
     takePhoto: "ถ่ายรูปอาหาร",
     pickGallery: "เลือกรูปจากเครื่อง",
-    aiWillAnalyze: "ให้ AI วิเคราะห์",
+    attachPhotoHint: "แนบรูปก่อน ค่อยให้ AI อ่านได้",
+    photoLabel: "รูปภาพอาหาร",
+    removePhoto: "ลบรูป",
+    analyzePhotoWithAi: "ให้ AI อ่านรูป",
     manualEntry: "กรอกอาหารเอง",
     quickPickTitle: "เลือกจากเมนูประจำ",
     quickPickEmpty: "ยังไม่มีเมนูประจำ",
@@ -422,6 +455,22 @@ const TH_STRINGS: Strings = {
       "gemini-3.1-flash-lite": "Gemini 3.1 Flash Lite (สำรอง)",
     },
     testConnection: "ทดสอบการเชื่อมต่อ",
+    checkTokens: "ตรวจสอบ Token",
+    checkingTokens: "กำลังตรวจสอบ...",
+    quotaTitle: "ข้อมูลโมเดลและการใช้ Token",
+    quotaInputLimit: "ลิมิตอินพุต",
+    quotaOutputLimit: "ลิมิตเอาต์พุต",
+    quotaTodayUsage: "ใช้งานวันนี้ (ในแอป)",
+    quotaAllTimeUsage: "สะสมทั้งหมด (ในแอป)",
+    quotaTokensUnit: "tokens",
+    quotaRequests: (count) => `${count.toLocaleString()} ครั้ง`,
+    quotaPromptShort: "เข้า",
+    quotaOutputShort: "ออก",
+    quotaServerNotice:
+      "Google Gemini API ไม่เปิดเผยโควต้าฟรีคงเหลือผ่าน API Key กรุณาดูโควต้าจริงที่ AI Studio",
+    openAiStudioUsage: "ดูโควต้าที่ AI Studio",
+    copyUsageUrl: "คัดลอกลิงก์",
+    copiedUsageUrl: "คัดลอกแล้ว",
     aiSaved: "บันทึกการตั้งค่า Gemini เรียบร้อยแล้ว",
     dailyGoalTitle: "เป้าหมายรายวัน",
     ratioModeActive: "โหมดสัดส่วน %",
@@ -556,7 +605,7 @@ const EN_STRINGS: Strings = {
   },
   cameraTab: {
     title: "Food Camera",
-    subtitle: "Frame your meal and tap shutter for instant AI nutrition",
+    subtitle: "Frame your meal and tap shutter to capture a photo",
     initializing: "Starting camera...",
     flipCamera: "Switch camera",
     notePlaceholder: "Optional note e.g. half portion, no skin, 25% sweet",
@@ -565,7 +614,7 @@ const EN_STRINGS: Strings = {
     manualEntry: "Manual",
     unavailableTitle: "Camera Unavailable",
     unavailableHint:
-      "You can still pick a food photo from your device for Gemini AI analysis or enter it manually.",
+      "You can still choose a food photo from your device or enter it manually.",
     retryCamera: "Retry Camera",
     noCameraSupport: "This browser or device does not support live camera capture.",
     permissionDenied: "Camera permission was denied. Allow camera access or pick a photo.",
@@ -603,15 +652,22 @@ const EN_STRINGS: Strings = {
   presetForm: {
     createTitle: "New Preset",
     editTitle: "Edit Preset",
+    photoLabel: "Food Photo (optional)",
+    photoAttachHint:
+      "Attach a photo for Presets & Today view, or analyze it with AI later",
+    takePhoto: "Take Photo",
+    pickGallery: "Choose Photo",
+    removePhoto: "Remove Photo",
     nameLabel: "Food Name",
     namePlaceholder: "e.g. Grilled Chicken & Rice",
     categoryLabel: "Category",
     noCategory: "Uncategorized (Other)",
     iconLabel: "Icon",
     aiEstimateTextBtn: "AI Estimate by Name",
-    aiEstimatePhotoBtn: "Fill with AI Photo",
+    aiEstimatePhotoBtn: "Analyze Photo with AI",
     aiEstimating: "AI estimating...",
     aiNameRequired: "Enter a food name first for AI estimation",
+    aiPhotoRequired: "Attach a photo first to analyze with AI",
     aiFilledBanner: "AI filled nutrition values — feel free to tweak before saving.",
     caloriesLabel: "Calories (kcal)",
     carbsLabel: "Carbs (g)",
@@ -625,11 +681,14 @@ const EN_STRINGS: Strings = {
   logModal: {
     createTitle: "Log Food",
     editTitle: "Edit Food Log",
-    hintLabel: "Extra hint for AI (optional)",
+    hintLabel: "Note (optional)",
     hintPlaceholder: "e.g. half portion, no skin, less rice, 25% sweet",
     takePhoto: "Take Photo",
     pickGallery: "Choose Photo",
-    aiWillAnalyze: "Analyze with AI",
+    attachPhotoHint: "Attach photo · AI optional",
+    photoLabel: "Food Photo",
+    removePhoto: "Remove Photo",
+    analyzePhotoWithAi: "Analyze Photo with AI",
     manualEntry: "Enter Manually",
     quickPickTitle: "Quick Pick from Presets",
     quickPickEmpty: "No presets saved yet",
@@ -680,6 +739,22 @@ const EN_STRINGS: Strings = {
       "gemini-3.1-flash-lite": "Gemini 3.1 Flash Lite (Fallback)",
     },
     testConnection: "Test Connection",
+    checkTokens: "Check Tokens",
+    checkingTokens: "Checking...",
+    quotaTitle: "Model Limits & Token Usage",
+    quotaInputLimit: "Input Limit",
+    quotaOutputLimit: "Output Limit",
+    quotaTodayUsage: "Today (in-app)",
+    quotaAllTimeUsage: "All-time (in-app)",
+    quotaTokensUnit: "tokens",
+    quotaRequests: (count) => `${count.toLocaleString()} req`,
+    quotaPromptShort: "In",
+    quotaOutputShort: "Out",
+    quotaServerNotice:
+      "Google Gemini API does not expose server-side remaining free-tier quota via API key. View live quota in AI Studio.",
+    openAiStudioUsage: "Open AI Studio Usage",
+    copyUsageUrl: "Copy Link",
+    copiedUsageUrl: "Copied",
     aiSaved: "Gemini settings saved",
     dailyGoalTitle: "Daily Goal",
     ratioModeActive: "Ratio % Mode",

@@ -11,6 +11,7 @@ import {
   Plus,
   RefreshCw,
   Sparkles,
+  Trash2,
   X,
 } from "lucide-react";
 import {
@@ -28,6 +29,7 @@ import {
   type FoodLog,
   type FoodPreset,
   type MealType,
+  type PhotoAttachment,
   type PresetCategory,
 } from "../types";
 import { formatDateShort, inferDefaultMealType } from "../utils/date";
@@ -55,20 +57,23 @@ interface AiMeta {
 
 type LogFlowState =
   | { kind: "chooseSource"; hint: string; error?: string }
-  | { kind: "analyzing"; imageDataUrl: string; hint: string }
+  | {
+      kind: "analyzing";
+      photo: PhotoAttachment;
+      previewUrl: string;
+      form: FoodFormState;
+    }
   | {
       kind: "review";
       form: FoodFormState;
-      imageDataUrl: string | null;
-      keepExistingImage: boolean;
+      photo: PhotoAttachment;
       aiMeta?: AiMeta;
       error?: string;
     }
   | {
       kind: "saving";
       form: FoodFormState;
-      imageDataUrl: string | null;
-      keepExistingImage: boolean;
+      photo: PhotoAttachment;
     };
 
 export interface InitialPhotoPayload {
@@ -142,6 +147,21 @@ function parseNonNegative(raw: string): number {
   return parsed;
 }
 
+function getPhotoPreviewUrl(photo: PhotoAttachment): string | null {
+  switch (photo.kind) {
+    case "none":
+      return null;
+    case "existing":
+      return photo.previewUrl;
+    case "new":
+      return photo.dataUrl;
+    default: {
+      const _exhaustive: never = photo;
+      return _exhaustive;
+    }
+  }
+}
+
 export function LogFoodModal({
   date,
   editingLog,
@@ -157,23 +177,23 @@ export function LogFoodModal({
       return {
         kind: "review",
         form: makeEditForm(editingLog),
-        imageDataUrl: null,
-        keepExistingImage: editingLog.imagePath !== null,
+        photo: editingLog.imagePath
+          ? { kind: "existing", path: editingLog.imagePath, previewUrl: null }
+          : { kind: "none" },
       };
     }
     if (initialPhoto) {
       return {
-        kind: "analyzing",
-        imageDataUrl: initialPhoto.imageDataUrl,
-        hint: initialPhoto.hint,
+        kind: "review",
+        form: makeEmptyForm(initialPhoto.hint.trim()),
+        photo: { kind: "new", dataUrl: initialPhoto.imageDataUrl },
       };
     }
     if (initialManualNote !== null) {
       return {
         kind: "review",
         form: makeEmptyForm(initialManualNote),
-        imageDataUrl: null,
-        keepExistingImage: false,
+        photo: { kind: "none" },
       };
     }
     return { kind: "chooseSource", hint: "" };
@@ -190,7 +210,6 @@ export function LogFoodModal({
 
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
-  const initialPhotoRanRef = useRef(false);
 
   // Load presets & categories for quick-pick and optional preset categorization
   useEffect(() => {
@@ -211,51 +230,92 @@ export function LogFoodModal({
     };
   }, [editingLog]);
 
+  const pendingExistingPath =
+    (flow.kind === "review" || flow.kind === "saving") &&
+    flow.photo.kind === "existing" &&
+    flow.photo.previewUrl === null
+      ? flow.photo.path
+      : null;
+
   useEffect(() => {
-    if (!editingLog?.imagePath) return;
+    if (!pendingExistingPath) return;
     let cancelled = false;
-    getFoodImage(editingLog.imagePath)
+    getFoodImage(pendingExistingPath)
       .then((dataUrl) => {
         if (cancelled) return;
-        setFlow((prev) =>
-          prev.kind === "review" ? { ...prev, imageDataUrl: dataUrl } : prev,
-        );
+        setFlow((prev) => {
+          if (prev.kind !== "review" && prev.kind !== "saving") return prev;
+          if (
+            prev.photo.kind !== "existing" ||
+            prev.photo.path !== pendingExistingPath
+          ) {
+            return prev;
+          }
+          return {
+            ...prev,
+            photo: { ...prev.photo, previewUrl: dataUrl },
+          };
+        });
       })
       .catch(() => {
-        // Ignore thumbnail load error during edit
+        // Ignore thumbnail load error
       });
     return () => {
       cancelled = true;
     };
-  }, [editingLog]);
+  }, [pendingExistingPath]);
 
   const runPhotoAnalysis = useCallback(
-    async (
-      imageDataUrl: string,
-      hint: string,
-      previousForm?: FoodFormState,
-    ) => {
-      setFlow({ kind: "analyzing", imageDataUrl, hint });
+    async (photo: PhotoAttachment, currentForm: FoodFormState) => {
+      if (photo.kind === "none") return;
+
+      let dataUrl: string;
+      let resolvedPhoto: PhotoAttachment = photo;
       try {
-        const trimmedHint = hint.trim();
+        if (photo.kind === "new") {
+          dataUrl = photo.dataUrl;
+        } else {
+          dataUrl = photo.previewUrl ?? (await getFoodImage(photo.path));
+          if (photo.previewUrl === null) {
+            resolvedPhoto = { ...photo, previewUrl: dataUrl };
+          }
+        }
+      } catch (err: unknown) {
+        setFlow({
+          kind: "review",
+          photo,
+          form: currentForm,
+          error: formatError(err, t.common.readImageError),
+        });
+        return;
+      }
+
+      setFlow({
+        kind: "analyzing",
+        photo: resolvedPhoto,
+        previewUrl: dataUrl,
+        form: currentForm,
+      });
+
+      try {
+        const trimmedHint = currentForm.note.trim();
         const result = await analyzeFoodPhoto(
-          imageDataUrl,
+          dataUrl,
           trimmedHint.length > 0 ? trimmedHint : null,
         );
         setFlow({
           kind: "review",
-          imageDataUrl,
-          keepExistingImage: false,
+          photo: resolvedPhoto,
           form: {
             name: result.name,
-            mealType: previousForm?.mealType ?? inferDefaultMealType(),
+            mealType: currentForm.mealType,
             calories: String(Math.round(result.calories)),
             carbsG: String(Math.round(result.carbsG * 10) / 10),
             proteinG: String(Math.round(result.proteinG * 10) / 10),
             fatG: String(Math.round(result.fatG * 10) / 10),
-            note: trimmedHint || previousForm?.note || "",
-            presetCategoryId: previousForm?.presetCategoryId ?? null,
-            presetIcon: previousForm?.presetIcon ?? null,
+            note: trimmedHint || currentForm.note,
+            presetCategoryId: currentForm.presetCategoryId,
+            presetIcon: currentForm.presetIcon,
           },
           aiMeta: {
             servingDescription: result.servingDescription,
@@ -266,41 +326,59 @@ export function LogFoodModal({
       } catch (err: unknown) {
         setFlow({
           kind: "review",
-          imageDataUrl,
-          keepExistingImage: false,
-          form: previousForm ?? makeEmptyForm(hint.trim()),
+          photo: resolvedPhoto,
+          form: currentForm,
           error: `${t.logModal.aiFailedPrefix} ${formatError(err, t.common.unknownError)} ${t.logModal.aiFailedSuffix}`,
         });
       }
     },
-    [t.common.unknownError, t.logModal.aiFailedPrefix, t.logModal.aiFailedSuffix],
+    [
+      t.common.readImageError,
+      t.common.unknownError,
+      t.logModal.aiFailedPrefix,
+      t.logModal.aiFailedSuffix,
+    ],
   );
-
-  // Trigger photo analysis immediately when opened from live CameraTabView
-  useEffect(() => {
-    if (!initialPhoto || editingLog || initialPhotoRanRef.current) return;
-    initialPhotoRanRef.current = true;
-    void runPhotoAnalysis(initialPhoto.imageDataUrl, initialPhoto.hint);
-  }, [initialPhoto, editingLog, runPhotoAnalysis]);
 
   async function handleFileSelected(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
 
-    const currentHint = flow.kind === "chooseSource" ? flow.hint : "";
     try {
       const dataUrl = await readAndCompressImage(
         file,
         1280,
         t.common.readImageError,
       );
-      await runPhotoAnalysis(dataUrl, currentHint);
+      setFlow((prev) => {
+        if (prev.kind === "chooseSource") {
+          return {
+            kind: "review",
+            form: makeEmptyForm(prev.hint.trim()),
+            photo: { kind: "new", dataUrl },
+          };
+        }
+        if (prev.kind === "review") {
+          return {
+            ...prev,
+            photo: { kind: "new", dataUrl },
+            aiMeta: undefined,
+            error: undefined,
+          };
+        }
+        return prev;
+      });
     } catch (err: unknown) {
-      setFlow({
-        kind: "chooseSource",
-        hint: currentHint,
-        error: formatError(err, t.common.unknownError),
+      const message = formatError(err, t.common.unknownError);
+      setFlow((prev) => {
+        if (prev.kind === "chooseSource") {
+          return { ...prev, error: message };
+        }
+        if (prev.kind === "review") {
+          return { ...prev, error: message };
+        }
+        return prev;
       });
     }
   }
@@ -349,8 +427,34 @@ export function LogFoodModal({
     const proteinG = parseNonNegative(flow.form.proteinG);
     const fatG = parseNonNegative(flow.form.fatG);
 
-    const { form, imageDataUrl, keepExistingImage } = flow;
-    setFlow({ kind: "saving", form, imageDataUrl, keepExistingImage });
+    const { form, photo } = flow;
+
+    let imageBase64: string | null = null;
+    let keepExistingImage = false;
+    let existingImagePath: string | null = null;
+    switch (photo.kind) {
+      case "none":
+        imageBase64 = null;
+        keepExistingImage = false;
+        existingImagePath = null;
+        break;
+      case "new":
+        imageBase64 = photo.dataUrl;
+        keepExistingImage = false;
+        existingImagePath = null;
+        break;
+      case "existing":
+        imageBase64 = null;
+        keepExistingImage = editingLog !== null;
+        existingImagePath = photo.path;
+        break;
+      default: {
+        const _exhaustive: never = photo;
+        return _exhaustive;
+      }
+    }
+
+    setFlow({ kind: "saving", form, photo });
 
     try {
       await saveFoodLog({
@@ -363,8 +467,9 @@ export function LogFoodModal({
         proteinG,
         fatG,
         note: form.note.trim(),
-        imageBase64: keepExistingImage ? null : imageDataUrl,
+        imageBase64,
         keepExistingImage,
+        existingImagePath,
         presetCategoryId: form.presetCategoryId,
         presetIcon: form.presetIcon,
       });
@@ -373,8 +478,7 @@ export function LogFoodModal({
       setFlow({
         kind: "review",
         form,
-        imageDataUrl,
-        keepExistingImage,
+        photo,
         error: formatError(err, t.common.unknownError),
       });
     }
@@ -421,7 +525,7 @@ export function LogFoodModal({
                 </div>
                 <span className="text-sm font-bold">{t.logModal.takePhoto}</span>
                 <span className="text-[11px] text-emerald-50/90">
-                  {t.logModal.aiWillAnalyze}
+                  {t.logModal.attachPhotoHint}
                 </span>
               </button>
 
@@ -437,7 +541,7 @@ export function LogFoodModal({
                   {t.logModal.pickGallery}
                 </span>
                 <span className="text-[11px] text-slate-300">
-                  {t.logModal.aiWillAnalyze}
+                  {t.logModal.attachPhotoHint}
                 </span>
               </button>
             </div>
@@ -448,8 +552,7 @@ export function LogFoodModal({
                 setFlow({
                   kind: "review",
                   form: makeEmptyForm(flow.hint.trim()),
-                  imageDataUrl: null,
-                  keepExistingImage: false,
+                  photo: { kind: "none" },
                 })
               }
               className="w-full flex items-center justify-center gap-2 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 py-3.5 text-sm font-semibold text-slate-700 dark:text-slate-200 transition-colors"
@@ -507,8 +610,13 @@ export function LogFoodModal({
                             setFlow({
                               kind: "review",
                               form: makeFormFromPreset(preset, quickMeal),
-                              imageDataUrl: null,
-                              keepExistingImage: false,
+                              photo: preset.imagePath
+                                ? {
+                                    kind: "existing",
+                                    path: preset.imagePath,
+                                    previewUrl: null,
+                                  }
+                                : { kind: "none" },
                             })
                           }
                           className="flex items-center gap-2.5 flex-1 min-w-0 text-left"
@@ -560,22 +668,6 @@ export function LogFoodModal({
                 </div>
               </div>
             )}
-
-            <input
-              ref={cameraInputRef}
-              type="file"
-              accept="image/*"
-              capture="environment"
-              onChange={handleFileSelected}
-              className="hidden"
-            />
-            <input
-              ref={galleryInputRef}
-              type="file"
-              accept="image/*"
-              onChange={handleFileSelected}
-              className="hidden"
-            />
           </div>
         );
 
@@ -584,7 +676,7 @@ export function LogFoodModal({
           <div className="space-y-4">
             <div className="relative rounded-3xl overflow-hidden bg-slate-900 aspect-[4/3] border border-slate-200 dark:border-slate-800">
               <img
-                src={flow.imageDataUrl}
+                src={flow.previewUrl}
                 alt={t.logModal.analyzingTitle}
                 className="w-full h-full object-cover opacity-80"
               />
@@ -597,8 +689,8 @@ export function LogFoodModal({
                     {t.logModal.analyzingTitle}
                   </p>
                   <p className="text-[11px] text-slate-300 truncate">
-                    {flow.hint.trim()
-                      ? `${t.logModal.analyzingNotePrefix} ${flow.hint.trim()}`
+                    {flow.form.note.trim()
+                      ? `${t.logModal.analyzingNotePrefix} ${flow.form.note.trim()}`
                       : t.logModal.analyzingDefaultSubtitle}
                   </p>
                 </div>
@@ -612,24 +704,120 @@ export function LogFoodModal({
         const isSaving = flow.kind === "saving";
         const aiMeta = flow.kind === "review" ? flow.aiMeta : undefined;
         const reviewError = flow.kind === "review" ? flow.error : undefined;
+        const photoPreviewUrl = getPhotoPreviewUrl(flow.photo);
 
         return (
           <form onSubmit={handleSave} className="space-y-4">
-            {flow.imageDataUrl && (
-              <div className="relative rounded-2xl overflow-hidden bg-slate-100 dark:bg-slate-800 h-44 border border-slate-200/80 dark:border-slate-700/80">
-                <img
-                  src={flow.imageDataUrl}
-                  alt={flow.form.name || t.logModal.createTitle}
-                  className="w-full h-full object-cover"
-                />
-                {aiMeta && (
-                  <span
-                    className={`absolute top-2.5 left-2.5 px-2.5 py-1 rounded-full text-[11px] font-semibold backdrop-blur-sm ${CONFIDENCE_BADGE_CLASS[aiMeta.confidence]}`}
-                  >
-                    {t.logModal.confidence[aiMeta.confidence]}
-                  </span>
+            {/* Photo Attachment + Explicit AI Analysis Controls */}
+            {flow.photo.kind !== "none" ? (
+              <div className="space-y-2.5">
+                <div className="relative rounded-2xl overflow-hidden bg-slate-100 dark:bg-slate-800 h-44 border border-slate-200/80 dark:border-slate-700/80 flex items-center justify-center">
+                  {photoPreviewUrl ? (
+                    <img
+                      src={photoPreviewUrl}
+                      alt={flow.form.name || t.logModal.createTitle}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <Loader2 className="w-5 h-5 animate-spin text-slate-400" />
+                  )}
+                  {aiMeta && (
+                    <span
+                      className={`absolute top-2.5 left-2.5 px-2.5 py-1 rounded-full text-[11px] font-semibold backdrop-blur-sm ${CONFIDENCE_BADGE_CLASS[aiMeta.confidence]}`}
+                    >
+                      {t.logModal.confidence[aiMeta.confidence]}
+                    </span>
+                  )}
+                </div>
+
+                {!isSaving && (
+                  <>
+                    <div className="grid grid-cols-3 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => cameraInputRef.current?.click()}
+                        className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 px-2.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors"
+                      >
+                        <Camera className="w-3.5 h-3.5 shrink-0 text-emerald-500" />
+                        <span className="truncate">{t.logModal.takePhoto}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => galleryInputRef.current?.click()}
+                        className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 px-2.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors"
+                      >
+                        <ImagePlus className="w-3.5 h-3.5 shrink-0 text-emerald-500" />
+                        <span className="truncate">{t.logModal.pickGallery}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setFlow((prev) =>
+                            prev.kind === "review"
+                              ? {
+                                  ...prev,
+                                  photo: { kind: "none" },
+                                  aiMeta: undefined,
+                                  error: undefined,
+                                }
+                              : prev,
+                          )
+                        }
+                        className="flex items-center justify-center gap-1.5 rounded-xl border border-rose-200 dark:border-rose-500/30 bg-rose-50/70 dark:bg-rose-500/10 hover:bg-rose-100 dark:hover:bg-rose-500/20 px-2.5 py-2 text-xs font-semibold text-rose-600 dark:text-rose-300 transition-colors"
+                      >
+                        <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">{t.logModal.removePhoto}</span>
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void runPhotoAnalysis(flow.photo, flow.form);
+                      }}
+                      className="w-full flex items-center justify-center gap-2 rounded-2xl border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/15 py-2.5 text-xs font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 transition-colors"
+                    >
+                      {aiMeta ? (
+                        <RefreshCw className="w-3.5 h-3.5" />
+                      ) : (
+                        <Sparkles className="w-3.5 h-3.5" />
+                      )}
+                      {aiMeta
+                        ? t.logModal.reanalyzeWithNote
+                        : t.logModal.analyzePhotoWithAi}
+                    </button>
+                  </>
                 )}
               </div>
+            ) : (
+              !isSaving && (
+                <div className="rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 p-3 space-y-2">
+                  <span className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                    {t.logModal.photoLabel}
+                  </span>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => cameraInputRef.current?.click()}
+                      className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors"
+                    >
+                      <Camera className="w-3.5 h-3.5 shrink-0 text-emerald-500" />
+                      <span className="truncate">{t.logModal.takePhoto}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => galleryInputRef.current?.click()}
+                      className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors"
+                    >
+                      <ImagePlus className="w-3.5 h-3.5 shrink-0 text-emerald-500" />
+                      <span className="truncate">{t.logModal.pickGallery}</span>
+                    </button>
+                  </div>
+                </div>
+              )
             )}
 
             {aiMeta && (aiMeta.servingDescription || aiMeta.notes) && (
@@ -787,7 +975,7 @@ export function LogFoodModal({
               </div>
             </div>
 
-            {/* Note + Re-analyze */}
+            {/* Note */}
             <div>
               <label
                 htmlFor="food-note"
@@ -881,22 +1069,6 @@ export function LogFoodModal({
               </div>
             )}
 
-            {flow.imageDataUrl !== null && !isSaving && (
-              <button
-                type="button"
-                onClick={() => {
-                  const currentImg = flow.imageDataUrl;
-                  if (currentImg !== null) {
-                    void runPhotoAnalysis(currentImg, flow.form.note, flow.form);
-                  }
-                }}
-                className="w-full flex items-center justify-center gap-2 rounded-2xl border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50/70 dark:bg-emerald-500/10 py-2.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-500/20 transition-colors"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                {t.logModal.reanalyzeWithNote}
-              </button>
-            )}
-
             <div className="flex items-center gap-2 pt-1">
               {!editingLog && !isSaving && (
                 <button
@@ -966,6 +1138,22 @@ export function LogFoodModal({
         </div>
 
         <div className="p-5 overflow-y-auto safe-bottom">{renderBody()}</div>
+
+        <input
+          ref={cameraInputRef}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          onChange={handleFileSelected}
+          className="hidden"
+        />
+        <input
+          ref={galleryInputRef}
+          type="file"
+          accept="image/*"
+          onChange={handleFileSelected}
+          className="hidden"
+        />
       </div>
     </div>
   );
