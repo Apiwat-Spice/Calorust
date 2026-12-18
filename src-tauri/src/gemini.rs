@@ -57,18 +57,47 @@ fn response_schema() -> Value {
     })
 }
 
-fn map_http_error(status: StatusCode, body: &str) -> AppError {
+fn extract_api_error_message(body: &str) -> Option<String> {
+    let parsed: Value = serde_json::from_str(body).ok()?;
+    let msg = parsed.get("error")?.get("message")?.as_str()?.trim();
+    if msg.is_empty() {
+        return None;
+    }
+    let clipped: String = msg.chars().take(180).collect();
+    Some(clipped)
+}
+
+fn map_http_error(status: StatusCode, model: &str, body: &str) -> AppError {
     let lower = body.to_ascii_lowercase();
+    let detail = extract_api_error_message(body);
     match status.as_u16() {
         401 | 403 => AppError::InvalidApiKey,
         400 if lower.contains("api_key_invalid") || lower.contains("api key not valid") => {
             AppError::InvalidApiKey
         }
-        400 => AppError::GeminiApi(
-            "คำขอไปยัง Gemini ไม่ถูกต้อง กรุณาลองใช้รูปภาพอื่นหรือตรวจสอบชื่อโมเดล".to_string(),
-        ),
+        400 => match detail {
+            Some(msg) => AppError::GeminiApi(format!("คำขอไปยัง Gemini ไม่ถูกต้อง ({msg})")),
+            None => AppError::GeminiApi(
+                "คำขอไปยัง Gemini ไม่ถูกต้อง กรุณาลองใช้รูปภาพอื่นหรือตรวจสอบชื่อโมเดล".to_string(),
+            ),
+        },
+        404 => match detail {
+            Some(msg) => AppError::GeminiApi(format!(
+                "ไม่พบโมเดล {model} หรือโมเดลถูกยกเลิกแล้ว กรุณาเปลี่ยนโมเดลในหน้าตั้งค่า ({msg})"
+            )),
+            None => AppError::GeminiApi(format!(
+                "ไม่พบโมเดล {model} กรุณาเปลี่ยนโมเดลในหน้าตั้งค่า"
+            )),
+        },
         429 => AppError::RateLimited,
-        _ => AppError::GeminiApi(format!("เซิร์ฟเวอร์ Gemini ตอบกลับสถานะ {}", status.as_u16())),
+        503 => AppError::GeminiApi(
+            "เซิร์ฟเวอร์ Gemini มีผู้ใช้งานหนาแน่นชั่วคราว (503) กรุณาลองอีกครั้งในอีกสักครู่"
+                .to_string(),
+        ),
+        code => match detail {
+            Some(msg) => AppError::GeminiApi(format!("เซิร์ฟเวอร์ Gemini ตอบกลับสถานะ {code} ({msg})")),
+            None => AppError::GeminiApi(format!("เซิร์ฟเวอร์ Gemini ตอบกลับสถานะ {code}")),
+        },
     }
 }
 
@@ -90,6 +119,8 @@ struct GeminiContent {
 #[derive(Debug, Deserialize)]
 struct GeminiPart {
     text: Option<String>,
+    #[serde(default)]
+    thought: bool,
 }
 
 fn strip_markdown_fences(raw: &str) -> &str {
@@ -132,6 +163,7 @@ pub fn parse_gemini_response(body: &str) -> Result<GeminiAnalysisResult, AppErro
         .flatten()
         .filter_map(|c| c.content)
         .flat_map(|c| c.parts.into_iter().flatten())
+        .filter(|p| !p.thought)
         .filter_map(|p| p.text)
         .find(|t| !t.trim().is_empty())
         .ok_or_else(|| {
@@ -197,31 +229,46 @@ pub async fn analyze_food_photo(
         .build()
         .map_err(|e| AppError::GeminiApi(e.to_string()))?;
 
-    let resp = client
-        .post(&url)
-        .query(&[("key", api_key.trim())])
-        .json(&payload)
-        .send()
-        .await
-        .map_err(|e| {
-            if e.is_timeout() {
-                AppError::GeminiApi("หมดเวลาเชื่อมต่อ Gemini API กรุณาลองใหม่อีกครั้ง".to_string())
-            } else {
-                AppError::GeminiApi(format!("ไม่สามารถเชื่อมต่อเครือข่ายได้: {e}"))
-            }
-        })?;
+    let mut last_status = StatusCode::INTERNAL_SERVER_ERROR;
+    let mut last_body = String::new();
 
-    let status = resp.status();
-    let body = resp
-        .text()
-        .await
-        .map_err(|e| AppError::GeminiApi(e.to_string()))?;
+    for attempt in 0..2 {
+        let resp = client
+            .post(&url)
+            .query(&[("key", api_key.trim())])
+            .json(&payload)
+            .send()
+            .await
+            .map_err(|e| {
+                if e.is_timeout() {
+                    AppError::GeminiApi("หมดเวลาเชื่อมต่อ Gemini API กรุณาลองใหม่อีกครั้ง".to_string())
+                } else {
+                    AppError::GeminiApi(format!("ไม่สามารถเชื่อมต่อเครือข่ายได้: {e}"))
+                }
+            })?;
 
-    if !status.is_success() {
-        return Err(map_http_error(status, &body));
+        last_status = resp.status();
+        last_body = resp
+            .text()
+            .await
+            .map_err(|e| AppError::GeminiApi(e.to_string()))?;
+
+        if last_status.is_success() {
+            return parse_gemini_response(&last_body);
+        }
+
+        if last_status == StatusCode::SERVICE_UNAVAILABLE && attempt == 0 {
+            let _ = tauri::async_runtime::spawn_blocking(|| {
+                std::thread::sleep(Duration::from_millis(1200));
+            })
+            .await;
+            continue;
+        }
+
+        return Err(map_http_error(last_status, model, &last_body));
     }
 
-    parse_gemini_response(&body)
+    Err(map_http_error(last_status, model, &last_body))
 }
 
 pub async fn test_connection(api_key: &str, model: &str) -> Result<String, AppError> {
@@ -236,35 +283,49 @@ pub async fn test_connection(api_key: &str, model: &str) -> Result<String, AppEr
             "parts": [{ "text": "ตอบว่า OK" }]
         }],
         "generationConfig": {
-            "maxOutputTokens": 16,
             "temperature": 0.0
         }
     });
 
     let client = Client::builder()
-        .timeout(Duration::from_secs(20))
+        .timeout(Duration::from_secs(25))
         .build()
         .map_err(|e| AppError::GeminiApi(e.to_string()))?;
 
-    let resp = client
-        .post(&url)
-        .query(&[("key", api_key.trim())])
-        .json(&payload)
-        .send()
-        .await
-        .map_err(|e| AppError::GeminiApi(format!("ไม่สามารถเชื่อมต่อ Gemini API ได้: {e}")))?;
+    let mut last_status = StatusCode::INTERNAL_SERVER_ERROR;
+    let mut last_body = String::new();
 
-    let status = resp.status();
-    let body = resp
-        .text()
-        .await
-        .map_err(|e| AppError::GeminiApi(e.to_string()))?;
+    for attempt in 0..2 {
+        let resp = client
+            .post(&url)
+            .query(&[("key", api_key.trim())])
+            .json(&payload)
+            .send()
+            .await
+            .map_err(|e| AppError::GeminiApi(format!("ไม่สามารถเชื่อมต่อ Gemini API ได้: {e}")))?;
 
-    if !status.is_success() {
-        return Err(map_http_error(status, &body));
+        last_status = resp.status();
+        last_body = resp
+            .text()
+            .await
+            .map_err(|e| AppError::GeminiApi(e.to_string()))?;
+
+        if last_status.is_success() {
+            return Ok(format!("เชื่อมต่อสำเร็จ ({model})"));
+        }
+
+        if last_status == StatusCode::SERVICE_UNAVAILABLE && attempt == 0 {
+            let _ = tauri::async_runtime::spawn_blocking(|| {
+                std::thread::sleep(Duration::from_millis(1000));
+            })
+            .await;
+            continue;
+        }
+
+        return Err(map_http_error(last_status, model, &last_body));
     }
 
-    Ok(format!("เชื่อมต่อสำเร็จ ({model})"))
+    Err(map_http_error(last_status, model, &last_body))
 }
 
 #[cfg(test)]
@@ -314,17 +375,44 @@ mod tests {
     #[test]
     fn maps_http_errors_to_friendly_thai_variants() {
         assert!(matches!(
-            map_http_error(StatusCode::UNAUTHORIZED, ""),
+            map_http_error(StatusCode::UNAUTHORIZED, "gemini-3.5-flash-lite", ""),
             AppError::InvalidApiKey
         ));
         assert!(matches!(
-            map_http_error(StatusCode::BAD_REQUEST, "API_KEY_INVALID"),
+            map_http_error(StatusCode::BAD_REQUEST, "gemini-3.5-flash-lite", "API_KEY_INVALID"),
             AppError::InvalidApiKey
         ));
         assert!(matches!(
-            map_http_error(StatusCode::TOO_MANY_REQUESTS, "quota exceeded"),
+            map_http_error(StatusCode::TOO_MANY_REQUESTS, "gemini-3.5-flash-lite", "quota exceeded"),
             AppError::RateLimited
         ));
+
+        let not_found_body = r#"{"error":{"code":404,"message":"This model models/gemini-2.0-flash is no longer available."}}"#;
+        let err_404 = map_http_error(StatusCode::NOT_FOUND, "gemini-2.0-flash", not_found_body);
+        assert!(err_404.to_string().contains("gemini-2.0-flash"));
+        assert!(err_404.to_string().contains("no longer available"));
+
+        let err_503 = map_http_error(StatusCode::SERVICE_UNAVAILABLE, "gemini-3.5-flash-lite", "");
+        assert!(err_503.to_string().contains("503"));
+    }
+
+    #[test]
+    fn skips_thought_parts_when_parsing_json() {
+        let envelope = json!({
+            "candidates": [{
+                "content": {
+                    "parts": [
+                        { "text": "กำลังคิดแคลอรี่...", "thought": true },
+                        { "text": "{\"name\":\"ข้าวมันไก่ต้ม\",\"calories\":596,\"carbsG\":72,\"proteinG\":24,\"fatG\":23,\"servingDescription\":\"1 จาน\",\"confidence\":\"high\",\"notes\":\"รวมน้ำจิ้ม\"}" }
+                    ]
+                }
+            }]
+        })
+        .to_string();
+
+        let result = parse_gemini_response(&envelope).expect("skip thought part");
+        assert_eq!(result.name, "ข้าวมันไก่ต้ม");
+        assert_eq!(result.calories, 596.0);
     }
 
     #[test]

@@ -44,11 +44,36 @@ fn mask_api_key(key: &str) -> String {
     format!("{prefix}••••{suffix}")
 }
 
+const RETIRED_GEMINI_MODELS: &[&str] = &[
+    "gemini-1.5-flash",
+    "gemini-1.5-flash-8b",
+    "gemini-1.5-pro",
+    "gemini-2.0-flash",
+    "gemini-2.0-flash-lite",
+    "gemini-2.5-flash",
+    "gemini-2.5-flash-lite",
+];
+
+fn is_retired_model(model: &str) -> bool {
+    RETIRED_GEMINI_MODELS
+        .iter()
+        .any(|retired| retired.eq_ignore_ascii_case(model))
+}
+
 fn resolve_model(db: &Database) -> Result<String, AppError> {
-    Ok(db
+    let saved = db
         .get_setting_raw(KV_GEMINI_MODEL)?
-        .filter(|m| !m.trim().is_empty())
-        .unwrap_or_else(|| DEFAULT_GEMINI_MODEL.to_string()))
+        .map(|m| m.trim().to_string())
+        .filter(|m| !m.is_empty());
+
+    match saved {
+        Some(model) if !is_retired_model(&model) => Ok(model),
+        Some(_) => {
+            let _ = db.set_setting_raw(KV_GEMINI_MODEL, DEFAULT_GEMINI_MODEL);
+            Ok(DEFAULT_GEMINI_MODEL.to_string())
+        }
+        None => Ok(DEFAULT_GEMINI_MODEL.to_string()),
+    }
 }
 
 fn build_app_settings(db: &Database) -> Result<AppSettings, AppError> {
@@ -233,6 +258,7 @@ pub fn save_settings(
 pub async fn test_gemini_connection(
     state: State<'_, AppState>,
     api_key_override: Option<String>,
+    model_override: Option<String>,
 ) -> Result<String, AppError> {
     let api_key = match api_key_override
         .as_deref()
@@ -242,6 +268,13 @@ pub async fn test_gemini_connection(
         Some(override_key) => override_key.to_string(),
         None => resolve_api_key(&state.db)?.0.ok_or(AppError::MissingApiKey)?,
     };
-    let model = resolve_model(&state.db)?;
+    let model = match model_override
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(override_model) => override_model.to_string(),
+        None => resolve_model(&state.db)?,
+    };
     gemini::test_connection(&api_key, &model).await
 }

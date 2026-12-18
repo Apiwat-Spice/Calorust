@@ -39,9 +39,11 @@ interface SettingsViewProps {
 }
 
 const GEMINI_MODELS = [
-  { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash (แนะนำ · แม่นยำและเร็ว)" },
-  { id: "gemini-2.0-flash", label: "Gemini 2.0 Flash" },
-  { id: "gemini-2.5-flash-lite", label: "Gemini 2.5 Flash Lite (ประหยัดโควต้า)" },
+  { id: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash Lite (แนะนำ · เร็วและฟรี)" },
+  { id: "gemini-flash-lite-latest", label: "Gemini Flash Lite Latest (อัปเดตอัตโนมัติ)" },
+  { id: "gemini-3.1-flash-lite", label: "Gemini 3.1 Flash Lite (สำรอง)" },
+  { id: "gemini-3.7-flash", label: "Gemini 3.7 Flash (วิเคราะห์ละเอียดขึ้น)" },
+  { id: "gemini-3.8-flash", label: "Gemini 3.8 Flash (รุ่นล่าสุด)" },
 ] as const;
 
 const ACTIVITY_OPTIONS: { value: ActivityLevel; label: string }[] = [
@@ -101,7 +103,7 @@ export function SettingsView({
   const [apiKeyInput, setApiKeyInput] = useState("");
   const [showKey, setShowKey] = useState(false);
   const [geminiModel, setGeminiModel] = useState(
-    settings?.geminiModel || "gemini-2.5-flash",
+    settings?.geminiModel || "gemini-3.5-flash-lite",
   );
   const [savingAi, setSavingAi] = useState(false);
   const [testingAi, setTestingAi] = useState(false);
@@ -191,8 +193,9 @@ export function SettingsView({
       const trimmedKey = apiKeyInput.trim();
       const msg = await testGeminiConnection(
         trimmedKey.length > 0 ? trimmedKey : null,
+        geminiModel,
       );
-      setAiBanner({ kind: "success", text: `เชื่อมต่อสำเร็จ: ${msg}` });
+      setAiBanner({ kind: "success", text: msg });
     } catch (err: unknown) {
       setAiBanner({ kind: "error", text: formatError(err) });
     } finally {

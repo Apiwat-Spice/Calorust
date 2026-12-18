@@ -89,8 +89,12 @@ export function saveSettings(params: {
 
 export function testGeminiConnection(
   apiKeyOverride: string | null,
+  modelOverride: string | null = null,
 ): Promise<string> {
-  return invoke<string>("test_gemini_connection", { apiKeyOverride });
+  return invoke<string>("test_gemini_connection", {
+    apiKeyOverride,
+    modelOverride,
+  });
 }
 
 export function formatError(err: unknown): string {

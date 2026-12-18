@@ -15,7 +15,7 @@ pub const KV_GEMINI_API_KEY: &str = "gemini_api_key";
 pub const KV_GEMINI_MODEL: &str = "gemini_model";
 pub const KV_THEME: &str = "theme";
 
-pub const DEFAULT_GEMINI_MODEL: &str = "gemini-2.5-flash";
+pub const DEFAULT_GEMINI_MODEL: &str = "gemini-3.5-flash-lite";
 pub const DEFAULT_THEME: &str = "system";
 
 pub struct Database {
