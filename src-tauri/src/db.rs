@@ -2,7 +2,7 @@ use crate::models::{
     AppError, DailyGoal, DayDetail, DaySummary, FoodLog, FoodPreset, MealType, PresetCategory,
     SaveFoodLogInput, SaveFoodPresetInput, SavePresetCategoryInput,
 };
-use crate::nutrition::evaluate_goal_status;
+use crate::nutrition::evaluate_goal_status_with_range;
 use chrono::{Duration, NaiveDate, Utc};
 use rusqlite::{params, params_from_iter, types::Value as SqlValue, Connection, OptionalExtension};
 use std::collections::HashMap;
@@ -205,11 +205,29 @@ impl Database {
             ));
         }
 
+        if !(50..=100).contains(&goal.target_min_pct) {
+            return Err(AppError::Validation(
+                "ค่าต่ำสุดถึงเป้า (Min %) ต้องอยู่ระหว่าง 50 ถึง 100".to_string(),
+            ));
+        }
+        if !(100..=200).contains(&goal.target_max_pct) {
+            return Err(AppError::Validation(
+                "ค่าสูงสุดถึงเป้า (Max %) ต้องอยู่ระหว่าง 100 ถึง 200".to_string(),
+            ));
+        }
+        if goal.target_min_pct > goal.target_max_pct {
+            return Err(AppError::Validation(
+                "ค่าต่ำสุด (Min %) ต้องไม่มากกว่าค่าสูงสุด (Max %)".to_string(),
+            ));
+        }
+
         let normalized = DailyGoal {
             calories: goal.calories.round(),
             carbs_g: goal.carbs_g.round(),
             protein_g: goal.protein_g.round(),
             fat_g: goal.fat_g.round(),
+            target_min_pct: goal.target_min_pct,
+            target_max_pct: goal.target_max_pct,
         };
         let json = serde_json::to_string(&normalized)?;
         self.set_setting_raw(KV_GOAL_JSON, &json)?;
@@ -333,7 +351,13 @@ impl Database {
         }
 
         let log_count = logs.len() as i64;
-        let status = evaluate_goal_status(log_count, total_calories, goal.calories);
+        let status = evaluate_goal_status_with_range(
+            log_count,
+            total_calories,
+            goal.calories,
+            goal.target_min_pct,
+            goal.target_max_pct,
+        );
 
         Ok(DayDetail {
             summary: DaySummary {
@@ -403,7 +427,13 @@ impl Database {
                 .get(&date_str)
                 .copied()
                 .unwrap_or((0.0, 0.0, 0.0, 0.0, 0));
-            let status = evaluate_goal_status(cnt, cal, goal.calories);
+            let status = evaluate_goal_status_with_range(
+                cnt,
+                cal,
+                goal.calories,
+                goal.target_min_pct,
+                goal.target_max_pct,
+            );
             summaries.push(DaySummary {
                 date: date_str,
                 total_calories: cal,
@@ -1050,6 +1080,8 @@ mod tests {
             carbs_g: 180.0,
             protein_g: 140.0,
             fat_g: 58.0,
+            target_min_pct: 85,
+            target_max_pct: 115,
         };
         db.update_goal(&new_goal).expect("update goal");
         assert_eq!(db.get_goal().expect("saved goal"), new_goal);

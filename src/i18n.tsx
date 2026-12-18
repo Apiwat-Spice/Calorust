@@ -232,8 +232,14 @@ export interface Strings {
     ratioPresets: readonly { label: string; c: number; p: number; f: number }[];
     ratioSumLabel: (sum: number) => string;
     ratioSumMustBe100: (sum: number) => string;
+    targetRangeTitle: string;
+    targetRangeHint: string;
+    targetMinLabel: string;
+    targetMaxLabel: string;
+    targetRangeInvalid: string;
     goalSaved: string;
     saveGoal: string;
+    appearanceTitle: string;
     tdeeTitle: string;
     male: string;
     female: string;
@@ -509,8 +515,14 @@ const TH_STRINGS: Strings = {
     ],
     ratioSumLabel: (sum) => `รวม ${sum}% ${sum === 100 ? "✓" : "(ต้องเท่ากับ 100%)"}`,
     ratioSumMustBe100: (sum) => `ผลรวมสัดส่วนต้องเท่ากับ 100% (ตอนนี้ ${sum}%)`,
+    targetRangeTitle: "ช่วงถึงเป้าสีเขียว (%)",
+    targetRangeHint: "แคลอรี่และสารอาหารที่อยู่ในช่วง Min–Max% จะแสดงสถานะถึงเป้า (สีเขียว)",
+    targetMinLabel: "ต่ำสุด Min (%)",
+    targetMaxLabel: "สูงสุด Max (%)",
+    targetRangeInvalid: "กรุณาตั้งค่า Min 50–100% และ Max 100–200% (Min ต้องไม่เกิน Max)",
     goalSaved: "บันทึกเป้าหมายรายวันแล้ว",
     saveGoal: "บันทึกเป้าหมาย",
+    appearanceTitle: "ภาษา · ธีม · สีมื้ออาหาร",
     tdeeTitle: "ตัวช่วยคำนวณ TDEE",
     male: "ชาย",
     female: "หญิง",
@@ -808,8 +820,14 @@ const EN_STRINGS: Strings = {
     ],
     ratioSumLabel: (sum) => `Total ${sum}% ${sum === 100 ? "✓" : "(must equal 100%)"}`,
     ratioSumMustBe100: (sum) => `Macro percentages must total 100% (currently ${sum}%)`,
+    targetRangeTitle: "On-Target Green Range (%)",
+    targetRangeHint: "Calories and macros inside Min–Max% show as On Target (green).",
+    targetMinLabel: "Min (%)",
+    targetMaxLabel: "Max (%)",
+    targetRangeInvalid: "Min must be 50–100% and Max must be 100–200% (Min <= Max)",
     goalSaved: "Daily goal saved",
     saveGoal: "Save Goal",
+    appearanceTitle: "Language · Theme · Meal Colors",
     tdeeTitle: "TDEE Calculator",
     male: "Male",
     female: "Female",

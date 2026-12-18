@@ -43,6 +43,8 @@ export interface DailyGoal {
   carbsG: number;
   proteinG: number;
   fatG: number;
+  targetMinPct: number;
+  targetMaxPct: number;
 }
 
 export interface DaySummary {

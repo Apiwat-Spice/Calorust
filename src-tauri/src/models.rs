@@ -149,6 +149,17 @@ pub struct SaveFoodPresetInput {
     pub keep_existing_image: Option<bool>,
 }
 
+pub const DEFAULT_TARGET_MIN_PCT: u32 = 90;
+pub const DEFAULT_TARGET_MAX_PCT: u32 = 110;
+
+fn default_target_min_pct() -> u32 {
+    DEFAULT_TARGET_MIN_PCT
+}
+
+fn default_target_max_pct() -> u32 {
+    DEFAULT_TARGET_MAX_PCT
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DailyGoal {
@@ -156,6 +167,10 @@ pub struct DailyGoal {
     pub carbs_g: f64,
     pub protein_g: f64,
     pub fat_g: f64,
+    #[serde(default = "default_target_min_pct")]
+    pub target_min_pct: u32,
+    #[serde(default = "default_target_max_pct")]
+    pub target_max_pct: u32,
 }
 
 impl Default for DailyGoal {
@@ -165,6 +180,8 @@ impl Default for DailyGoal {
             carbs_g: 225.0,
             protein_g: 125.0,
             fat_g: 67.0,
+            target_min_pct: DEFAULT_TARGET_MIN_PCT,
+            target_max_pct: DEFAULT_TARGET_MAX_PCT,
         }
     }
 }

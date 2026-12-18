@@ -107,12 +107,16 @@ function gramsFromRatio(
   carbsPct: number,
   proteinPct: number,
   fatPct: number,
+  targetMinPct: number,
+  targetMaxPct: number,
 ): DailyGoal {
   return {
     calories: Math.max(0, Math.round(calories)),
     carbsG: Math.max(0, Math.round((calories * (carbsPct / 100)) / 4)),
     proteinG: Math.max(0, Math.round((calories * (proteinPct / 100)) / 4)),
     fatG: Math.max(0, Math.round((calories * (fatPct / 100)) / 9)),
+    targetMinPct,
+    targetMaxPct,
   };
 }
 
@@ -148,12 +152,19 @@ export function SettingsView({
   const [quotaState, setQuotaState] = useState<QuotaState>({ kind: "idle" });
   const [copiedUsageUrl, setCopiedUsageUrl] = useState(false);
 
+  // Collapsible card state (default open)
+  const [appearanceOpen, setAppearanceOpen] = useState(true);
+  const [geminiOpen, setGeminiOpen] = useState(true);
+  const [goalOpen, setGoalOpen] = useState(true);
+
   // Goal section
   const [goal, setGoal] = useState<DailyGoal>({
     calories: 2000,
     carbsG: 225,
     proteinG: 150,
     fatG: 56,
+    targetMinPct: 90,
+    targetMaxPct: 110,
   });
   const [ratioMode, setRatioMode] = useState(false);
   const [carbsPct, setCarbsPct] = useState(45);
@@ -208,7 +219,9 @@ export function SettingsView({
   const pctSum = carbsPct + proteinPct + fatPct;
 
   function applyRatioToGoal(nextCal: number, c: number, p: number, f: number) {
-    setGoal(gramsFromRatio(nextCal, c, p, f));
+    setGoal((prev) =>
+      gramsFromRatio(nextCal, c, p, f, prev.targetMinPct, prev.targetMaxPct),
+    );
   }
 
   async function handleSaveAi() {
@@ -291,6 +304,19 @@ export function SettingsView({
       });
       return;
     }
+    if (
+      goal.targetMinPct < 50 ||
+      goal.targetMinPct > 100 ||
+      goal.targetMaxPct < 100 ||
+      goal.targetMaxPct > 200 ||
+      goal.targetMinPct > goal.targetMaxPct
+    ) {
+      setGoalBanner({
+        kind: "error",
+        text: t.settingsView.targetRangeInvalid,
+      });
+      return;
+    }
 
     setSavingGoal(true);
     setGoalBanner({ kind: "idle" });
@@ -330,15 +356,20 @@ export function SettingsView({
   }
 
   async function handleApplyTdee(recommended: DailyGoal) {
-    setGoal(recommended);
-    const ratios = ratiosFromGoal(recommended);
+    const merged: DailyGoal = {
+      ...recommended,
+      targetMinPct: goal.targetMinPct,
+      targetMaxPct: goal.targetMaxPct,
+    };
+    setGoal(merged);
+    const ratios = ratiosFromGoal(merged);
     setCarbsPct(ratios.c);
     setProteinPct(ratios.p);
     setFatPct(ratios.f);
     setSavingGoal(true);
     setGoalBanner({ kind: "idle" });
     try {
-      await updateGoal(recommended);
+      await updateGoal(merged);
       onGoalUpdated();
       setGoalBanner({
         kind: "success",
@@ -394,47 +425,65 @@ export function SettingsView({
       <main className="px-4 pt-4 space-y-4">
         {/* Language & Theme Quick Appearance Card */}
         <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4 shadow-xs space-y-4">
-          {/* Language Switcher */}
-          <div className="space-y-2.5">
-            <div className="flex items-center gap-2">
-              <span className="w-8 h-8 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+          <button
+            type="button"
+            onClick={() => setAppearanceOpen((o) => !o)}
+            aria-expanded={appearanceOpen}
+            className="w-full flex items-center justify-between gap-2 text-left"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="w-8 h-8 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
                 <Globe className="w-4 h-4" />
               </span>
-              <div>
-                <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                  {t.settingsView.languageTitle}
+              <div className="min-w-0">
+                <h2 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                  {t.settingsView.appearanceTitle}
                 </h2>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                   {t.settingsView.languageSubtitle}
                 </p>
               </div>
             </div>
+            <ChevronDown
+              className={`w-4 h-4 text-slate-400 shrink-0 transition-transform duration-200 ${
+                appearanceOpen ? "rotate-0" : "-rotate-90"
+              }`}
+            />
+          </button>
 
-            <div className="grid grid-cols-2 gap-2 p-1 rounded-2xl bg-slate-100 dark:bg-slate-800">
-              {(
-                [
-                  { value: "th", label: "ไทย (TH)" },
-                  { value: "en", label: "English (EN)" },
-                ] as const
-              ).map((opt) => {
-                const active = lang === opt.value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => onLanguageChange(opt.value)}
-                    className={`py-2 rounded-xl text-xs font-bold transition-all ${
-                      active
-                        ? "bg-white dark:bg-slate-900 text-emerald-600 dark:text-emerald-400 shadow-xs"
-                        : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          {appearanceOpen && (
+            <div className="space-y-4 pt-1 border-t border-slate-100 dark:border-slate-800">
+              {/* Language Switcher */}
+              <div className="space-y-2 pt-2">
+                <h3 className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                  {t.settingsView.languageTitle}
+                </h3>
+
+                <div className="grid grid-cols-2 gap-2 p-1 rounded-2xl bg-slate-100 dark:bg-slate-800">
+                  {(
+                    [
+                      { value: "th", label: "ไทย (TH)" },
+                      { value: "en", label: "English (EN)" },
+                    ] as const
+                  ).map((opt) => {
+                    const active = lang === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => onLanguageChange(opt.value)}
+                        className={`py-2 rounded-xl text-xs font-bold transition-all ${
+                          active
+                            ? "bg-white dark:bg-slate-900 text-emerald-600 dark:text-emerald-400 shadow-xs"
+                            : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
 
           <div className="border-t border-slate-100 dark:border-slate-800 pt-3.5 space-y-2.5">
             <h2 className="text-sm font-bold text-slate-900 dark:text-white">
@@ -573,30 +622,47 @@ export function SettingsView({
               })}
             </div>
           </div>
+            </div>
+          )}
         </section>
 
         {/* Gemini API Key Section */}
         <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4 shadow-xs space-y-3.5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span className="w-8 h-8 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+          <button
+            type="button"
+            onClick={() => setGeminiOpen((o) => !o)}
+            aria-expanded={geminiOpen}
+            className="w-full flex items-center justify-between gap-2 text-left"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="w-8 h-8 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
                 <KeyRound className="w-4 h-4" />
               </span>
-              <div>
-                <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+              <div className="min-w-0">
+                <h2 className="text-sm font-bold text-slate-900 dark:text-white truncate">
                   {t.settingsView.geminiKeyTitle}
                 </h2>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                   {t.settingsView.geminiKeySubtitle}
                 </p>
               </div>
             </div>
-            <span
-              className={`shrink-0 px-2.5 py-1 rounded-full text-[11px] font-semibold ${keySourceBadge.cls}`}
-            >
-              {keySourceBadge.text}
-            </span>
-          </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <span
+                className={`px-2.5 py-1 rounded-full text-[11px] font-semibold ${keySourceBadge.cls}`}
+              >
+                {keySourceBadge.text}
+              </span>
+              <ChevronDown
+                className={`w-4 h-4 text-slate-400 transition-transform duration-200 ${
+                  geminiOpen ? "rotate-0" : "-rotate-90"
+                }`}
+              />
+            </div>
+          </button>
+
+          {geminiOpen && (
+            <div className="space-y-3.5 pt-2 border-t border-slate-100 dark:border-slate-800">
 
           {settings?.hasApiKey && settings.geminiApiKeyMasked && (
             <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 px-3 py-2 text-xs text-slate-600 dark:text-slate-300 font-mono">
@@ -852,42 +918,65 @@ export function SettingsView({
               </div>
             </div>
           )}
+            </div>
+          )}
         </section>
 
         {/* Daily Goal Section */}
         <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4 shadow-xs space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span className="w-8 h-8 rounded-xl bg-amber-50 dark:bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+          <button
+            type="button"
+            onClick={() => setGoalOpen((o) => !o)}
+            aria-expanded={goalOpen}
+            className="w-full flex items-center justify-between gap-2 text-left"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="w-8 h-8 rounded-xl bg-amber-50 dark:bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
                 <Target className="w-4 h-4" />
               </span>
-              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                {t.settingsView.dailyGoalTitle}
-              </h2>
+              <div className="min-w-0">
+                <h2 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                  {t.settingsView.dailyGoalTitle}
+                </h2>
+                {!goalOpen && (
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums truncate">
+                    {goal.calories.toLocaleString()} {t.common.kcal} · {goal.targetMinPct}–{goal.targetMaxPct}%
+                  </p>
+                )}
+              </div>
             </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                if (!ratioMode) {
-                  const ratios = ratiosFromGoal(goal);
-                  setCarbsPct(ratios.c);
-                  setProteinPct(ratios.p);
-                  setFatPct(ratios.f);
-                }
-                setRatioMode((v) => !v);
-              }}
-              className={`px-3 py-1 rounded-full text-[11px] font-semibold transition-colors ${
-                ratioMode
-                  ? "bg-emerald-500 text-white"
-                  : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
+            <ChevronDown
+              className={`w-4 h-4 text-slate-400 shrink-0 transition-transform duration-200 ${
+                goalOpen ? "rotate-0" : "-rotate-90"
               }`}
-            >
-              {ratioMode
-                ? t.settingsView.ratioModeActive
-                : t.settingsView.switchToRatioMode}
-            </button>
-          </div>
+            />
+          </button>
+
+          {goalOpen && (
+            <div className="space-y-4 pt-2 border-t border-slate-100 dark:border-slate-800">
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!ratioMode) {
+                      const ratios = ratiosFromGoal(goal);
+                      setCarbsPct(ratios.c);
+                      setProteinPct(ratios.p);
+                      setFatPct(ratios.f);
+                    }
+                    setRatioMode((v) => !v);
+                  }}
+                  className={`px-3 py-1 rounded-full text-[11px] font-semibold transition-colors ${
+                    ratioMode
+                      ? "bg-emerald-500 text-white"
+                      : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
+                  }`}
+                >
+                  {ratioMode
+                    ? t.settingsView.ratioModeActive
+                    : t.settingsView.switchToRatioMode}
+                </button>
+              </div>
 
           <form onSubmit={handleSaveGoal} className="space-y-3.5">
             <div>
@@ -1104,6 +1193,70 @@ export function SettingsView({
               </div>
             )}
 
+            {/* On-Target Green Range (Min / Max %) */}
+            <div className="rounded-2xl bg-emerald-50/60 dark:bg-emerald-500/10 border border-emerald-200/70 dark:border-emerald-500/20 p-3 space-y-2">
+              <div>
+                <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                  {t.settingsView.targetRangeTitle}
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {t.settingsView.targetRangeHint}
+                </p>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label
+                    htmlFor="goal-target-min"
+                    className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1"
+                  >
+                    {t.settingsView.targetMinLabel}
+                  </label>
+                  <input
+                    id="goal-target-min"
+                    type="number"
+                    min={50}
+                    max={100}
+                    value={goal.targetMinPct}
+                    onChange={(e) =>
+                      setGoal((prev) => ({
+                        ...prev,
+                        targetMinPct: Math.max(
+                          0,
+                          Number.parseInt(e.target.value, 10) || 0,
+                        ),
+                      }))
+                    }
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm font-semibold tabular-nums text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="goal-target-max"
+                    className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1"
+                  >
+                    {t.settingsView.targetMaxLabel}
+                  </label>
+                  <input
+                    id="goal-target-max"
+                    type="number"
+                    min={100}
+                    max={200}
+                    value={goal.targetMaxPct}
+                    onChange={(e) =>
+                      setGoal((prev) => ({
+                        ...prev,
+                        targetMaxPct: Math.max(
+                          0,
+                          Number.parseInt(e.target.value, 10) || 0,
+                        ),
+                      }))
+                    }
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm font-semibold tabular-nums text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+              </div>
+            </div>
+
             {goalBanner.kind !== "idle" && (
               <div
                 className={`rounded-2xl px-3.5 py-2.5 text-xs ${
@@ -1314,6 +1467,8 @@ export function SettingsView({
               </div>
             )}
           </div>
+            </div>
+          )}
         </section>
       </main>
     </div>

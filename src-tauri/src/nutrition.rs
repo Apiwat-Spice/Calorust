@@ -1,8 +1,15 @@
 use crate::models::{
     ActivityLevel, AppError, DailyGoal, FitnessGoal, Gender, GoalStatus, TdeeInput, TdeeResult,
+    DEFAULT_TARGET_MAX_PCT, DEFAULT_TARGET_MIN_PCT,
 };
 
-pub fn evaluate_goal_status(log_count: i64, total_calories: f64, goal_calories: f64) -> GoalStatus {
+pub fn evaluate_goal_status_with_range(
+    log_count: i64,
+    total_calories: f64,
+    goal_calories: f64,
+    min_pct: u32,
+    max_pct: u32,
+) -> GoalStatus {
     if log_count <= 0 {
         return GoalStatus::Empty;
     }
@@ -15,14 +22,27 @@ pub fn evaluate_goal_status(log_count: i64, total_calories: f64, goal_calories: 
     }
 
     const RATIO_EPSILON: f64 = 1e-9;
+    let min_ratio = f64::from(min_pct) / 100.0;
+    let max_ratio = f64::from(max_pct) / 100.0;
     let ratio = total_calories / goal_calories;
-    if ratio + RATIO_EPSILON < 0.90 {
+    if ratio + RATIO_EPSILON < min_ratio {
         GoalStatus::Under
-    } else if ratio <= 1.10 + RATIO_EPSILON {
+    } else if ratio <= max_ratio + RATIO_EPSILON {
         GoalStatus::OnTarget
     } else {
         GoalStatus::Over
     }
+}
+
+#[allow(dead_code)]
+pub fn evaluate_goal_status(log_count: i64, total_calories: f64, goal_calories: f64) -> GoalStatus {
+    evaluate_goal_status_with_range(
+        log_count,
+        total_calories,
+        goal_calories,
+        DEFAULT_TARGET_MIN_PCT,
+        DEFAULT_TARGET_MAX_PCT,
+    )
 }
 
 pub fn calculate_tdee(input: &TdeeInput) -> Result<TdeeResult, AppError> {
@@ -85,6 +105,8 @@ pub fn calculate_tdee(input: &TdeeInput) -> Result<TdeeResult, AppError> {
             carbs_g,
             protein_g,
             fat_g,
+            target_min_pct: DEFAULT_TARGET_MIN_PCT,
+            target_max_pct: DEFAULT_TARGET_MAX_PCT,
         },
     })
 }
@@ -125,6 +147,18 @@ mod tests {
         );
         assert_eq!(
             evaluate_goal_status(3, 3112.0 * 1.10 + 0.1, 3112.0),
+            GoalStatus::Over
+        );
+        assert_eq!(
+            evaluate_goal_status_with_range(3, 1700.0, 2000.0, 85, 115),
+            GoalStatus::OnTarget
+        );
+        assert_eq!(
+            evaluate_goal_status_with_range(3, 2300.0, 2000.0, 85, 115),
+            GoalStatus::OnTarget
+        );
+        assert_eq!(
+            evaluate_goal_status_with_range(3, 2301.0, 2000.0, 85, 115),
             GoalStatus::Over
         );
     }

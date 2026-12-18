@@ -61,9 +61,29 @@ export function MacroBars({
     <div className={compact ? "space-y-2" : "space-y-3"}>
       {rows.map((row) => {
         const safeTarget = Math.max(1, row.target);
-        const rawPct = Math.round((row.consumed / safeTarget) * 100);
+        const exactPct = (row.consumed / safeTarget) * 100;
+        const rawPct = Math.round(exactPct);
         const widthPct = Math.min(100, Math.max(0, rawPct));
-        const isOver = row.consumed > row.target && row.target > 0;
+        const minPct = goal.targetMinPct ?? 90;
+        const maxPct = goal.targetMaxPct ?? 110;
+        const isOver = row.target > 0 && exactPct > maxPct + 1e-6;
+        const isOnTarget =
+          row.target > 0 &&
+          row.consumed > 0 &&
+          exactPct + 1e-6 >= minPct &&
+          exactPct <= maxPct + 1e-6;
+
+        const activeTextClass = isOver
+          ? "text-rose-500 dark:text-rose-400"
+          : isOnTarget
+            ? "text-emerald-600 dark:text-emerald-400"
+            : row.textClass;
+
+        const activeBarClass = isOver
+          ? "bg-rose-500"
+          : isOnTarget
+            ? "bg-emerald-500"
+            : row.barClass;
 
         return (
           <div key={row.key}>
@@ -80,9 +100,7 @@ export function MacroBars({
                   / {Math.round(row.target)} {t.common.gramUnit}
                 </span>
                 <span
-                  className={`text-[11px] font-semibold min-w-[2.4rem] text-right ${
-                    isOver ? "text-rose-500 dark:text-rose-400" : row.textClass
-                  }`}
+                  className={`text-[11px] font-semibold min-w-[2.4rem] text-right ${activeTextClass}`}
                 >
                   {rawPct}%
                 </span>
@@ -94,9 +112,7 @@ export function MacroBars({
               }`}
             >
               <div
-                className={`h-full rounded-full transition-all duration-500 ease-out ${
-                  isOver ? "bg-rose-500" : row.barClass
-                }`}
+                className={`h-full rounded-full transition-all duration-500 ease-out ${activeBarClass}`}
                 style={{ width: `${widthPct}%` }}
               />
             </div>
