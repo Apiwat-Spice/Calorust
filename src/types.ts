@@ -4,6 +4,27 @@ export type GoalStatus = "empty" | "under" | "onTarget" | "over";
 
 export type PrimaryGoalMetric = "calories" | "carbs" | "protein" | "fat";
 
+export const PRIMARY_METRIC_ORDER: readonly PrimaryGoalMetric[] = [
+  "calories",
+  "carbs",
+  "protein",
+  "fat",
+];
+
+export function normalizePrimaryMetrics(
+  metrics?: readonly PrimaryGoalMetric[] | null,
+): PrimaryGoalMetric[] {
+  if (!metrics || metrics.length === 0) return ["calories"];
+  const normalized = PRIMARY_METRIC_ORDER.filter((m) => metrics.includes(m));
+  return normalized.length > 0 ? normalized : ["calories"];
+}
+
+export function isDefaultPrimaryMetrics(
+  metrics: readonly PrimaryGoalMetric[],
+): boolean {
+  return metrics.length === 1 && metrics[0] === "calories";
+}
+
 export interface FoodLog {
   id: number;
   date: string;
@@ -47,7 +68,7 @@ export interface DailyGoal {
   fatG: number;
   targetMinPct: number;
   targetMaxPct: number;
-  primaryMetric: PrimaryGoalMetric;
+  primaryMetrics: PrimaryGoalMetric[];
 }
 
 export interface DaySummary {

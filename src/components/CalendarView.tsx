@@ -11,6 +11,8 @@ import {
 import { formatError, getDayDetail, getMonthSummaries } from "../api";
 import { useI18n } from "../i18n";
 import {
+  isDefaultPrimaryMetrics,
+  normalizePrimaryMetrics,
   STATUS_DOT_CLASS,
   type DayDetail,
   type DaySummary,
@@ -403,9 +405,13 @@ export function CalendarView({
                   /{" "}
                   {Math.round(dayDetail.summary.goal.calories).toLocaleString()}{" "}
                   {t.common.kcal} · {t.status[dayDetail.summary.status]}
-                  {dayDetail.summary.goal.primaryMetric &&
-                    dayDetail.summary.goal.primaryMetric !== "calories" &&
-                    ` (${t.primaryMetrics[dayDetail.summary.goal.primaryMetric]})`}
+                  {(() => {
+                    const metrics = normalizePrimaryMetrics(
+                      dayDetail.summary.goal.primaryMetrics,
+                    );
+                    if (isDefaultPrimaryMetrics(metrics)) return null;
+                    return ` (${metrics.map((m) => t.primaryMetrics[m]).join(" + ")})`;
+                  })()}
                 </p>
               )}
             </div>

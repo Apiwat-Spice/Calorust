@@ -42,7 +42,9 @@ import {
 import { useI18n } from "../i18n";
 import {
   DEFAULT_MEAL_COLORS,
+  isDefaultPrimaryMetrics,
   MEAL_ORDER,
+  normalizePrimaryMetrics,
   type ActivityLevel,
   type AppSettings,
   type AppUpdateInfo,
@@ -153,7 +155,7 @@ function gramsFromRatio(
   fatPct: number,
   targetMinPct: number,
   targetMaxPct: number,
-  primaryMetric: PrimaryGoalMetric,
+  primaryMetrics: PrimaryGoalMetric[],
 ): DailyGoal {
   return {
     calories: Math.max(0, Math.round(calories)),
@@ -162,7 +164,7 @@ function gramsFromRatio(
     fatG: Math.max(0, Math.round((calories * (fatPct / 100)) / 9)),
     targetMinPct,
     targetMaxPct,
-    primaryMetric,
+    primaryMetrics: normalizePrimaryMetrics(primaryMetrics),
   };
 }
 
@@ -218,7 +220,7 @@ export function SettingsView({
     fatG: 56,
     targetMinPct: 90,
     targetMaxPct: 110,
-    primaryMetric: "calories",
+    primaryMetrics: ["calories"],
   });
   const [ratioMode, setRatioMode] = useState(false);
   const [carbsPct, setCarbsPct] = useState(45);
@@ -258,7 +260,7 @@ export function SettingsView({
         if (cancelled) return;
         const normalized: DailyGoal = {
           ...g,
-          primaryMetric: g.primaryMetric ?? "calories",
+          primaryMetrics: normalizePrimaryMetrics(g.primaryMetrics),
         };
         setGoal(normalized);
         const ratios = ratiosFromGoal(normalized);
@@ -285,9 +287,26 @@ export function SettingsView({
         f,
         prev.targetMinPct,
         prev.targetMaxPct,
-        prev.primaryMetric,
+        prev.primaryMetrics,
       ),
     );
+  }
+
+  function togglePrimaryMetric(metric: PrimaryGoalMetric) {
+    setGoal((prev) => {
+      const current = normalizePrimaryMetrics(prev.primaryMetrics);
+      const exists = current.includes(metric);
+      if (exists && current.length === 1) {
+        return prev;
+      }
+      const next = exists
+        ? current.filter((m) => m !== metric)
+        : [...current, metric];
+      return {
+        ...prev,
+        primaryMetrics: normalizePrimaryMetrics(next),
+      };
+    });
   }
 
   async function handleOpenExternal(url: string) {
@@ -465,7 +484,7 @@ export function SettingsView({
       ...recommended,
       targetMinPct: goal.targetMinPct,
       targetMaxPct: goal.targetMaxPct,
-      primaryMetric: goal.primaryMetric,
+      primaryMetrics: normalizePrimaryMetrics(goal.primaryMetrics),
     };
     setGoal(merged);
     const ratios = ratiosFromGoal(merged);
@@ -1059,8 +1078,8 @@ export function SettingsView({
                 {!goalOpen && (
                   <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums truncate">
                     {goal.calories.toLocaleString()} {t.common.kcal} · {goal.targetMinPct}–{goal.targetMaxPct}%
-                    {goal.primaryMetric !== "calories"
-                      ? ` · ${t.primaryMetrics[goal.primaryMetric]}`
+                    {!isDefaultPrimaryMetrics(goal.primaryMetrics)
+                      ? ` · ${goal.primaryMetrics.map((m) => t.settingsView.primaryMetricShort[m]).join("+")}`
                       : ""}
                   </p>
                 )}
@@ -1326,14 +1345,12 @@ export function SettingsView({
               </div>
               <div className="grid grid-cols-4 gap-1.5">
                 {PRIMARY_METRICS.map(({ value, activeCls, dotCls }) => {
-                  const active = goal.primaryMetric === value;
+                  const active = goal.primaryMetrics.includes(value);
                   return (
                     <button
                       key={value}
                       type="button"
-                      onClick={() =>
-                        setGoal((prev) => ({ ...prev, primaryMetric: value }))
-                      }
+                      onClick={() => togglePrimaryMetric(value)}
                       aria-pressed={active}
                       className={`flex flex-col items-center justify-center gap-0.5 py-2 px-1 rounded-xl border text-xs font-bold transition-all ${
                         active
@@ -1342,7 +1359,12 @@ export function SettingsView({
                       }`}
                     >
                       <span className="inline-flex items-center gap-1">
-                        {!active && (
+                        {active ? (
+                          <Check
+                            className="w-3 h-3 stroke-[2.75]"
+                            aria-hidden="true"
+                          />
+                        ) : (
                           <span
                             className={`w-1.5 h-1.5 rounded-full ${dotCls}`}
                             aria-hidden="true"

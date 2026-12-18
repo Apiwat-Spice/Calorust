@@ -64,6 +64,30 @@ pub enum PrimaryGoalMetric {
     Fat,
 }
 
+pub const PRIMARY_METRIC_ORDER: [PrimaryGoalMetric; 4] = [
+    PrimaryGoalMetric::Calories,
+    PrimaryGoalMetric::Carbs,
+    PrimaryGoalMetric::Protein,
+    PrimaryGoalMetric::Fat,
+];
+
+pub fn default_primary_metrics() -> Vec<PrimaryGoalMetric> {
+    vec![PrimaryGoalMetric::Calories]
+}
+
+pub fn normalize_primary_metrics(metrics: &[PrimaryGoalMetric]) -> Vec<PrimaryGoalMetric> {
+    let normalized: Vec<PrimaryGoalMetric> = PRIMARY_METRIC_ORDER
+        .iter()
+        .copied()
+        .filter(|m| metrics.contains(m))
+        .collect();
+    if normalized.is_empty() {
+        default_primary_metrics()
+    } else {
+        normalized
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FoodLog {
@@ -181,8 +205,8 @@ pub struct DailyGoal {
     pub target_min_pct: u32,
     #[serde(default = "default_target_max_pct")]
     pub target_max_pct: u32,
-    #[serde(default)]
-    pub primary_metric: PrimaryGoalMetric,
+    #[serde(default = "default_primary_metrics")]
+    pub primary_metrics: Vec<PrimaryGoalMetric>,
 }
 
 impl Default for DailyGoal {
@@ -194,7 +218,7 @@ impl Default for DailyGoal {
             fat_g: 67.0,
             target_min_pct: DEFAULT_TARGET_MIN_PCT,
             target_max_pct: DEFAULT_TARGET_MAX_PCT,
-            primary_metric: PrimaryGoalMetric::Calories,
+            primary_metrics: default_primary_metrics(),
         }
     }
 }

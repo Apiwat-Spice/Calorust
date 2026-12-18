@@ -1,6 +1,7 @@
 use crate::models::{
-    AppError, DailyGoal, DayDetail, DaySummary, FoodLog, FoodPreset, MealType, PresetCategory,
-    SaveFoodLogInput, SaveFoodPresetInput, SavePresetCategoryInput,
+    normalize_primary_metrics, AppError, DailyGoal, DayDetail, DaySummary, FoodLog, FoodPreset,
+    MealType, PresetCategory, PrimaryGoalMetric, SaveFoodLogInput, SaveFoodPresetInput,
+    SavePresetCategoryInput,
 };
 use crate::nutrition::evaluate_day_goal_status;
 use chrono::{Duration, NaiveDate, Utc};
@@ -190,7 +191,7 @@ impl Database {
 
     pub fn get_goal(&self) -> Result<DailyGoal, AppError> {
         match self.get_setting_raw(KV_GOAL_JSON)? {
-            Some(raw) => Ok(serde_json::from_str(&raw).unwrap_or_default()),
+            Some(raw) => Ok(parse_daily_goal_json(&raw)),
             None => Ok(DailyGoal::default()),
         }
     }
@@ -221,6 +222,11 @@ impl Database {
                 "ค่าต่ำสุด (Min %) ต้องไม่มากกว่าค่าสูงสุด (Max %)".to_string(),
             ));
         }
+        if goal.primary_metrics.is_empty() {
+            return Err(AppError::Validation(
+                "กรุณาเลือกเกณฑ์หลักอย่างน้อย 1 ข้อ".to_string(),
+            ));
+        }
 
         let normalized = DailyGoal {
             calories: goal.calories.round(),
@@ -229,7 +235,7 @@ impl Database {
             fat_g: goal.fat_g.round(),
             target_min_pct: goal.target_min_pct,
             target_max_pct: goal.target_max_pct,
-            primary_metric: goal.primary_metric,
+            primary_metrics: normalize_primary_metrics(&goal.primary_metrics),
         };
         let json = serde_json::to_string(&normalized)?;
         self.set_setting_raw(KV_GOAL_JSON, &json)?;
@@ -987,10 +993,37 @@ fn row_to_food_log(row: &rusqlite::Row<'_>) -> rusqlite::Result<FoodLog> {
     })
 }
 
+fn parse_daily_goal_json(raw: &str) -> DailyGoal {
+    let mut value = match serde_json::from_str::<serde_json::Value>(raw) {
+        Ok(v) => v,
+        Err(_) => return DailyGoal::default(),
+    };
+
+    if let Some(obj) = value.as_object_mut() {
+        let has_plural = obj
+            .get("primaryMetrics")
+            .and_then(|v| v.as_array())
+            .is_some();
+        if !has_plural {
+            if let Some(legacy) = obj.get("primaryMetric").cloned() {
+                if let Ok(metric) = serde_json::from_value::<PrimaryGoalMetric>(legacy) {
+                    if let Ok(arr) = serde_json::to_value(vec![metric]) {
+                        obj.insert("primaryMetrics".to_string(), arr);
+                    }
+                }
+            }
+        }
+    }
+
+    let mut goal = serde_json::from_value::<DailyGoal>(value).unwrap_or_default();
+    goal.primary_metrics = normalize_primary_metrics(&goal.primary_metrics);
+    goal
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::{GoalStatus, PrimaryGoalMetric};
+    use crate::models::GoalStatus;
 
     fn sample_input(date: &str, name: &str, calories: f64) -> SaveFoodLogInput {
         SaveFoodLogInput {
@@ -1079,10 +1112,21 @@ mod tests {
             fat_g: 58.0,
             target_min_pct: 85,
             target_max_pct: 115,
-            primary_metric: PrimaryGoalMetric::Protein,
+            primary_metrics: vec![PrimaryGoalMetric::Calories, PrimaryGoalMetric::Protein],
         };
         db.update_goal(&new_goal).expect("update goal");
         assert_eq!(db.get_goal().expect("saved goal"), new_goal);
+
+        // Legacy single primaryMetric JSON migrates seamlessly into primaryMetrics
+        db.set_setting_raw(
+            KV_GOAL_JSON,
+            r#"{"calories":1900,"carbsG":200,"proteinG":130,"fatG":60,"targetMinPct":90,"targetMaxPct":110,"primaryMetric":"protein"}"#,
+        )
+        .expect("set legacy goal");
+        assert_eq!(
+            db.get_goal().expect("migrated legacy goal").primary_metrics,
+            vec![PrimaryGoalMetric::Protein]
+        );
 
         db.set_setting_raw(KV_THEME, "dark").expect("set theme");
         assert_eq!(

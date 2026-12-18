@@ -371,7 +371,7 @@ const TH_STRINGS: Strings = {
     decreaseQtyAria: (name) => `ลด ${name} 1 ชิ้น`,
     showDetails: "ดูรายการย่อย",
     hideDetails: "ซ่อนรายการย่อย",
-    itemNumber: (index) => `รายการที่ ${index}`,
+    itemNumber: (index) => `#${index}`,
   },
   calendarView: {
     eyebrow: "ปฏิทินการกิน",
@@ -564,7 +564,8 @@ const TH_STRINGS: Strings = {
     ratioSumLabel: (sum) => `รวม ${sum}% ${sum === 100 ? "✓" : "(ต้องเท่ากับ 100%)"}`,
     ratioSumMustBe100: (sum) => `ผลรวมสัดส่วนต้องเท่ากับ 100% (ตอนนี้ ${sum}%)`,
     primaryMetricTitle: "เกณฑ์หลักวัดผลถึงเป้า",
-    primaryMetricHint: "ใช้กำหนดสถานะสีเขียว/เหลือง/แดงของแต่ละวันในปฏิทินและแถบสัปดาห์",
+    primaryMetricHint:
+      "เลือกได้มากกว่า 1 ข้อ · ต้องถึงเป้าครบทุกข้อที่เลือกจึงจะแสดงสีเขียวในปฏิทินและแถบสัปดาห์",
     primaryMetricShort: {
       calories: "Cal",
       carbs: "C",
@@ -718,7 +719,7 @@ const EN_STRINGS: Strings = {
     decreaseQtyAria: (name) => `Remove 1 ${name}`,
     showDetails: "Show items",
     hideDetails: "Hide items",
-    itemNumber: (index) => `Item #${index}`,
+    itemNumber: (index) => `#${index}`,
   },
   calendarView: {
     eyebrow: "Food Calendar",
@@ -911,8 +912,9 @@ const EN_STRINGS: Strings = {
     ],
     ratioSumLabel: (sum) => `Total ${sum}% ${sum === 100 ? "✓" : "(must equal 100%)"}`,
     ratioSumMustBe100: (sum) => `Macro percentages must total 100% (currently ${sum}%)`,
-    primaryMetricTitle: "Primary Goal Metric",
-    primaryMetricHint: "Determines daily on-target status in calendar and weekly strip",
+    primaryMetricTitle: "Primary Goal Metrics",
+    primaryMetricHint:
+      "Select one or more · all selected metrics must be on target for green status",
     primaryMetricShort: {
       calories: "Cal",
       carbs: "C",

@@ -1,6 +1,6 @@
 use crate::models::{
-    ActivityLevel, AppError, DailyGoal, FitnessGoal, Gender, GoalStatus, PrimaryGoalMetric,
-    TdeeInput, TdeeResult, DEFAULT_TARGET_MAX_PCT, DEFAULT_TARGET_MIN_PCT,
+    default_primary_metrics, ActivityLevel, AppError, DailyGoal, FitnessGoal, Gender, GoalStatus,
+    PrimaryGoalMetric, TdeeInput, TdeeResult, DEFAULT_TARGET_MAX_PCT, DEFAULT_TARGET_MIN_PCT,
 };
 
 pub fn evaluate_goal_status_with_range(
@@ -53,19 +53,45 @@ pub fn evaluate_day_goal_status(
     total_fat_g: f64,
     goal: &DailyGoal,
 ) -> GoalStatus {
-    let (consumed, target) = match goal.primary_metric {
-        PrimaryGoalMetric::Calories => (total_calories, goal.calories),
-        PrimaryGoalMetric::Carbs => (total_carbs_g, goal.carbs_g),
-        PrimaryGoalMetric::Protein => (total_protein_g, goal.protein_g),
-        PrimaryGoalMetric::Fat => (total_fat_g, goal.fat_g),
+    if log_count <= 0 {
+        return GoalStatus::Empty;
+    }
+
+    let fallback = [PrimaryGoalMetric::Calories];
+    let metrics: &[PrimaryGoalMetric] = if goal.primary_metrics.is_empty() {
+        &fallback
+    } else {
+        &goal.primary_metrics
     };
-    evaluate_goal_status_with_range(
-        log_count,
-        consumed,
-        target,
-        goal.target_min_pct,
-        goal.target_max_pct,
-    )
+
+    let mut all_on_target = true;
+    for metric in metrics {
+        let (consumed, target) = match metric {
+            PrimaryGoalMetric::Calories => (total_calories, goal.calories),
+            PrimaryGoalMetric::Carbs => (total_carbs_g, goal.carbs_g),
+            PrimaryGoalMetric::Protein => (total_protein_g, goal.protein_g),
+            PrimaryGoalMetric::Fat => (total_fat_g, goal.fat_g),
+        };
+        match evaluate_goal_status_with_range(
+            log_count,
+            consumed,
+            target,
+            goal.target_min_pct,
+            goal.target_max_pct,
+        ) {
+            GoalStatus::Over => return GoalStatus::Over,
+            GoalStatus::OnTarget => {}
+            GoalStatus::Under | GoalStatus::Empty => {
+                all_on_target = false;
+            }
+        }
+    }
+
+    if all_on_target {
+        GoalStatus::OnTarget
+    } else {
+        GoalStatus::Under
+    }
 }
 
 pub fn calculate_tdee(input: &TdeeInput) -> Result<TdeeResult, AppError> {
@@ -130,7 +156,7 @@ pub fn calculate_tdee(input: &TdeeInput) -> Result<TdeeResult, AppError> {
             fat_g,
             target_min_pct: DEFAULT_TARGET_MIN_PCT,
             target_max_pct: DEFAULT_TARGET_MAX_PCT,
-            primary_metric: PrimaryGoalMetric::Calories,
+            primary_metrics: default_primary_metrics(),
         },
     })
 }
@@ -188,7 +214,7 @@ mod tests {
     }
 
     #[test]
-    fn day_goal_status_respects_primary_metric() {
+    fn day_goal_status_respects_primary_metrics() {
         let base_goal = DailyGoal {
             calories: 2000.0,
             carbs_g: 200.0,
@@ -196,7 +222,7 @@ mod tests {
             fat_g: 50.0,
             target_min_pct: 90,
             target_max_pct: 110,
-            primary_metric: PrimaryGoalMetric::Calories,
+            primary_metrics: vec![PrimaryGoalMetric::Calories],
         };
 
         assert_eq!(
@@ -205,7 +231,7 @@ mod tests {
         );
 
         let carbs_goal = DailyGoal {
-            primary_metric: PrimaryGoalMetric::Carbs,
+            primary_metrics: vec![PrimaryGoalMetric::Carbs],
             ..base_goal.clone()
         };
         assert_eq!(
@@ -214,7 +240,7 @@ mod tests {
         );
 
         let protein_goal = DailyGoal {
-            primary_metric: PrimaryGoalMetric::Protein,
+            primary_metrics: vec![PrimaryGoalMetric::Protein],
             ..base_goal.clone()
         };
         assert_eq!(
@@ -226,17 +252,24 @@ mod tests {
             GoalStatus::Empty
         );
 
-        let fat_goal = DailyGoal {
-            primary_metric: PrimaryGoalMetric::Fat,
+        let multi_goal = DailyGoal {
+            primary_metrics: vec![PrimaryGoalMetric::Calories, PrimaryGoalMetric::Protein],
             ..base_goal
         };
+        // Both on target -> OnTarget
         assert_eq!(
-            evaluate_day_goal_status(2, 1000.0, 200.0, 130.0, 52.0, &fat_goal),
+            evaluate_day_goal_status(3, 2000.0, 100.0, 100.0, 30.0, &multi_goal),
             GoalStatus::OnTarget
         );
+        // Calories on target, protein under -> Under
         assert_eq!(
-            evaluate_day_goal_status(2, 2000.0, 200.0, 100.0, 40.0, &fat_goal),
+            evaluate_day_goal_status(3, 2000.0, 200.0, 70.0, 50.0, &multi_goal),
             GoalStatus::Under
+        );
+        // Calories under, protein over -> Over
+        assert_eq!(
+            evaluate_day_goal_status(3, 1500.0, 200.0, 120.0, 50.0, &multi_goal),
+            GoalStatus::Over
         );
     }
 

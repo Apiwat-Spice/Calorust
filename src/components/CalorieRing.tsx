@@ -1,5 +1,7 @@
 import { useI18n } from "../i18n";
 import {
+  isDefaultPrimaryMetrics,
+  normalizePrimaryMetrics,
   STATUS_DOT_CLASS,
   type GoalStatus,
   type PrimaryGoalMetric,
@@ -11,7 +13,7 @@ interface CalorieRingProps {
   status: GoalStatus;
   targetMinPct?: number;
   targetMaxPct?: number;
-  primaryMetric?: PrimaryGoalMetric;
+  primaryMetrics?: PrimaryGoalMetric[];
 }
 
 const PRIMARY_PILL_CLASS: Record<GoalStatus, string> = {
@@ -45,17 +47,19 @@ export function CalorieRing({
   status,
   targetMinPct = 90,
   targetMaxPct = 110,
-  primaryMetric = "calories",
+  primaryMetrics,
 }: CalorieRingProps) {
   const { t } = useI18n();
   const safeGoal = Math.max(1, goal);
   const ratio = consumed / safeGoal;
   const clamped = Math.min(1, Math.max(0, ratio));
 
-  const ringStatus: GoalStatus =
-    primaryMetric === "calories"
-      ? status
-      : computeCalorieStatus(consumed, goal, targetMinPct, targetMaxPct);
+  const activeMetrics = normalizePrimaryMetrics(primaryMetrics);
+  const isCaloriesOnly = isDefaultPrimaryMetrics(activeMetrics);
+
+  const ringStatus: GoalStatus = isCaloriesOnly
+    ? status
+    : computeCalorieStatus(consumed, goal, targetMinPct, targetMaxPct);
 
   const isOver = ringStatus === "over";
   const isOnTarget = ringStatus === "onTarget";
@@ -148,7 +152,7 @@ export function CalorieRing({
         </div>
       </div>
 
-      {primaryMetric !== "calories" && (
+      {!isCaloriesOnly && (
         <div
           className={`mt-2.5 inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-[11px] font-semibold ${PRIMARY_PILL_CLASS[status]}`}
         >
@@ -158,7 +162,7 @@ export function CalorieRing({
           />
           <span>
             {t.ring.primaryGoalBadge(
-              t.primaryMetrics[primaryMetric],
+              activeMetrics.map((m) => t.primaryMetrics[m]).join(" + "),
               t.status[status],
             )}
           </span>

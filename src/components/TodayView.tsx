@@ -341,7 +341,7 @@ export function TodayView({
                 status={summary.status}
                 targetMinPct={summary.goal.targetMinPct}
                 targetMaxPct={summary.goal.targetMaxPct}
-                primaryMetric={summary.goal.primaryMetric}
+                primaryMetrics={summary.goal.primaryMetrics}
               />
               <MacroBars
                 carbsG={summary.totalCarbsG}
