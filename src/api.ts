@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
   AppSettings,
+  AppUpdateInfo,
   DailyGoal,
   DayDetail,
   DaySummary,
@@ -17,6 +18,16 @@ import type {
   TdeeInput,
   TdeeResult,
 } from "./types";
+
+interface CaloriRustNativeBridge {
+  openExternalUrl?: (url: string) => void;
+}
+
+declare global {
+  interface Window {
+    CaloriRustNative?: CaloriRustNativeBridge;
+  }
+}
 
 const imageCache = new Map<string, Promise<string>>();
 
@@ -102,6 +113,7 @@ export function saveSettings(params: {
   theme: string | null;
   language?: string | null;
   mealColors?: MealColors | null;
+  githubToken?: string | null;
 }): Promise<AppSettings> {
   return invoke<AppSettings>("save_settings", {
     geminiApiKey: params.geminiApiKey,
@@ -109,6 +121,26 @@ export function saveSettings(params: {
     theme: params.theme,
     language: params.language ?? null,
     mealColors: params.mealColors ?? null,
+    githubToken: params.githubToken ?? null,
+  });
+}
+
+export async function openExternalUrl(url: string): Promise<void> {
+  if (
+    typeof window !== "undefined" &&
+    typeof window.CaloriRustNative?.openExternalUrl === "function"
+  ) {
+    window.CaloriRustNative.openExternalUrl(url);
+    return;
+  }
+  await invoke<void>("open_external_url", { url });
+}
+
+export function checkAppUpdate(
+  githubTokenOverride: string | null = null,
+): Promise<AppUpdateInfo> {
+  return invoke<AppUpdateInfo>("check_app_update", {
+    githubTokenOverride,
   });
 }
 

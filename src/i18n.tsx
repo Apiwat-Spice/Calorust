@@ -6,6 +6,7 @@ import type {
   Language,
   MealType,
   PresetCategory,
+  PrimaryGoalMetric,
   ThemeMode,
 } from "./types";
 
@@ -45,10 +46,12 @@ export interface Strings {
   };
   meals: Record<MealType, string>;
   status: Record<GoalStatus, string>;
+  primaryMetrics: Record<PrimaryGoalMetric, string>;
   ring: {
     remaining: string;
     over: string;
     ariaLabel: (consumed: number, goal: number) => string;
+    primaryGoalBadge: (metricLabel: string, statusLabel: string) => string;
   };
   todayView: {
     prevWeek: string;
@@ -230,6 +233,7 @@ export interface Strings {
     quotaOutputShort: string;
     quotaServerNotice: string;
     openAiStudioUsage: string;
+    openAiStudioKey: string;
     copyUsageUrl: string;
     copiedUsageUrl: string;
     aiSaved: string;
@@ -240,6 +244,9 @@ export interface Strings {
     ratioPresets: readonly { label: string; c: number; p: number; f: number }[];
     ratioSumLabel: (sum: number) => string;
     ratioSumMustBe100: (sum: number) => string;
+    primaryMetricTitle: string;
+    primaryMetricHint: string;
+    primaryMetricShort: Record<PrimaryGoalMetric, string>;
     targetRangeTitle: string;
     targetRangeHint: string;
     targetMinLabel: string;
@@ -269,6 +276,22 @@ export interface Strings {
     mealColorsSubtitle: string;
     resetMealColors: string;
     pickMealColorAria: (meal: string) => string;
+    updateTitle: string;
+    updateSubtitle: string;
+    checkUpdate: string;
+    checkingUpdate: string;
+    openReleases: string;
+    updateUpToDate: (version: string) => string;
+    updateAvailableTitle: (version: string) => string;
+    downloadUpdate: string;
+    updatePrivateRepoTitle: string;
+    updatePrivateRepoHint: string;
+    openGithubDownload: string;
+    githubTokenToggle: string;
+    githubTokenSaved: string;
+    githubTokenPlaceholder: string;
+    githubTokenHint: string;
+    saveAndCheckUpdate: string;
   };
   systemCategories: Record<string, string>;
 }
@@ -319,11 +342,19 @@ const TH_STRINGS: Strings = {
     over: "เกินเป้า",
     empty: "ยังไม่มีข้อมูล",
   },
+  primaryMetrics: {
+    calories: "แคลอรี่",
+    carbs: "คาร์บ",
+    protein: "โปรตีน",
+    fat: "ไขมัน",
+  },
   ring: {
     remaining: "คงเหลือ",
     over: "เกินเป้า",
     ariaLabel: (consumed, goal) =>
       `แคลอรี่ที่ทาน ${Math.round(consumed)} จากเป้าหมาย ${Math.round(goal)} กิโลแคลอรี่`,
+    primaryGoalBadge: (metricLabel, statusLabel) =>
+      `เป้าหลัก: ${metricLabel} · ${statusLabel}`,
   },
   todayView: {
     prevWeek: "สัปดาห์ก่อนหน้า",
@@ -517,6 +548,7 @@ const TH_STRINGS: Strings = {
     quotaServerNotice:
       "Google Gemini API ไม่เปิดเผยโควต้าฟรีคงเหลือผ่าน API Key กรุณาดูโควต้าจริงที่ AI Studio",
     openAiStudioUsage: "ดูโควต้าที่ AI Studio",
+    openAiStudioKey: "รับคีย์ที่ Google AI Studio",
     copyUsageUrl: "คัดลอกลิงก์",
     copiedUsageUrl: "คัดลอกแล้ว",
     aiSaved: "บันทึกการตั้งค่า Gemini เรียบร้อยแล้ว",
@@ -531,6 +563,14 @@ const TH_STRINGS: Strings = {
     ],
     ratioSumLabel: (sum) => `รวม ${sum}% ${sum === 100 ? "✓" : "(ต้องเท่ากับ 100%)"}`,
     ratioSumMustBe100: (sum) => `ผลรวมสัดส่วนต้องเท่ากับ 100% (ตอนนี้ ${sum}%)`,
+    primaryMetricTitle: "เกณฑ์หลักวัดผลถึงเป้า",
+    primaryMetricHint: "ใช้กำหนดสถานะสีเขียว/เหลือง/แดงของแต่ละวันในปฏิทินและแถบสัปดาห์",
+    primaryMetricShort: {
+      calories: "Cal",
+      carbs: "C",
+      protein: "P",
+      fat: "F",
+    },
     targetRangeTitle: "ช่วงถึงเป้าสีเขียว (%)",
     targetRangeHint: "แคลอรี่และสารอาหารที่อยู่ในช่วง Min–Max% จะแสดงสถานะถึงเป้า (สีเขียว)",
     targetMinLabel: "ต่ำสุด Min (%)",
@@ -575,6 +615,24 @@ const TH_STRINGS: Strings = {
     mealColorsSubtitle: "ปรับแต่งสีแถบหัวข้อมื้ออาหารและป้ายมื้อในปฏิทิน",
     resetMealColors: "รีเซ็ตสีเริ่มต้น",
     pickMealColorAria: (meal) => `เลือกสีมื้อ${meal}`,
+    updateTitle: "อัปเดตแอป",
+    updateSubtitle: "ตรวจสอบเวอร์ชันใหม่จาก GitHub Releases",
+    checkUpdate: "ตรวจสอบอัปเดต",
+    checkingUpdate: "กำลังตรวจสอบ...",
+    openReleases: "เปิดหน้า Releases",
+    updateUpToDate: (version) => `คุณใช้เวอร์ชันล่าสุดแล้ว (v${version})`,
+    updateAvailableTitle: (version) => `พบเวอร์ชันใหม่ v${version}`,
+    downloadUpdate: "ดาวน์โหลดเวอร์ชันใหม่",
+    updatePrivateRepoTitle: "Repository นี้เป็นแบบส่วนตัว",
+    updatePrivateRepoHint:
+      "ไม่สามารถตรวจสอบอัตโนมัติได้โดยไม่ใช้ GitHub Token คุณสามารถเปิดหน้า Releases เพื่อดาวน์โหลดเอง หรือใส่ Token ด้านล่าง",
+    openGithubDownload: "เปิดหน้าดาวน์โหลด GitHub",
+    githubTokenToggle: "ใส่ GitHub Token (สำหรับ Repo ส่วนตัว)",
+    githubTokenSaved: "บันทึก Token แล้ว",
+    githubTokenPlaceholder: "ghp_... หรือ github_pat_...",
+    githubTokenHint:
+      "ใช้ Personal Access Token แบบอ่านอย่างเดียว (Contents: Read) เพื่อให้ตรวจสอบอัปเดตอัตโนมัติได้",
+    saveAndCheckUpdate: "บันทึกและตรวจสอบ",
   },
   systemCategories: {
     main: "อาหาร",
@@ -631,11 +689,19 @@ const EN_STRINGS: Strings = {
     over: "Over goal",
     empty: "No logs",
   },
+  primaryMetrics: {
+    calories: "Calories",
+    carbs: "Carbs",
+    protein: "Protein",
+    fat: "Fat",
+  },
   ring: {
     remaining: "Remaining",
     over: "Over goal",
     ariaLabel: (consumed, goal) =>
       `Consumed ${Math.round(consumed)} of ${Math.round(goal)} kcal goal`,
+    primaryGoalBadge: (metricLabel, statusLabel) =>
+      `Primary: ${metricLabel} · ${statusLabel}`,
   },
   todayView: {
     prevWeek: "Previous week",
@@ -830,6 +896,7 @@ const EN_STRINGS: Strings = {
     quotaServerNotice:
       "Google Gemini API does not expose server-side remaining free-tier quota via API key. View live quota in AI Studio.",
     openAiStudioUsage: "Open AI Studio Usage",
+    openAiStudioKey: "Get API key in Google AI Studio",
     copyUsageUrl: "Copy Link",
     copiedUsageUrl: "Copied",
     aiSaved: "Gemini settings saved",
@@ -844,6 +911,14 @@ const EN_STRINGS: Strings = {
     ],
     ratioSumLabel: (sum) => `Total ${sum}% ${sum === 100 ? "✓" : "(must equal 100%)"}`,
     ratioSumMustBe100: (sum) => `Macro percentages must total 100% (currently ${sum}%)`,
+    primaryMetricTitle: "Primary Goal Metric",
+    primaryMetricHint: "Determines daily on-target status in calendar and weekly strip",
+    primaryMetricShort: {
+      calories: "Cal",
+      carbs: "C",
+      protein: "P",
+      fat: "F",
+    },
     targetRangeTitle: "On-Target Green Range (%)",
     targetRangeHint: "Calories and macros inside Min–Max% show as On Target (green).",
     targetMinLabel: "Min (%)",
@@ -888,6 +963,24 @@ const EN_STRINGS: Strings = {
     mealColorsSubtitle: "Customize meal section headers and calendar badges",
     resetMealColors: "Reset colors",
     pickMealColorAria: (meal) => `Choose color for ${meal}`,
+    updateTitle: "App Update",
+    updateSubtitle: "Check for new versions on GitHub Releases",
+    checkUpdate: "Check for Updates",
+    checkingUpdate: "Checking...",
+    openReleases: "Open Releases",
+    updateUpToDate: (version) => `You are on the latest version (v${version})`,
+    updateAvailableTitle: (version) => `New version v${version} available`,
+    downloadUpdate: "Download Update",
+    updatePrivateRepoTitle: "Private Repository",
+    updatePrivateRepoHint:
+      "Cannot auto-check releases without a GitHub token. Open the Releases page directly or enter a token below.",
+    openGithubDownload: "Open GitHub Releases",
+    githubTokenToggle: "Use GitHub Token (for Private Repo)",
+    githubTokenSaved: "Token saved",
+    githubTokenPlaceholder: "ghp_... or github_pat_...",
+    githubTokenHint:
+      "Use a read-only Personal Access Token (Contents: Read) to enable automatic update checks.",
+    saveAndCheckUpdate: "Save & Check",
   },
   systemCategories: {
     main: "Food",

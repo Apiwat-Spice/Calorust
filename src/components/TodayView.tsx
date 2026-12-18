@@ -339,6 +339,9 @@ export function TodayView({
                 consumed={summary.totalCalories}
                 goal={summary.goal.calories}
                 status={summary.status}
+                targetMinPct={summary.goal.targetMinPct}
+                targetMaxPct={summary.goal.targetMaxPct}
+                primaryMetric={summary.goal.primaryMetric}
               />
               <MacroBars
                 carbsG={summary.totalCarbsG}
@@ -460,8 +463,23 @@ export function TodayView({
                                 aria-expanded={
                                   isStacked ? isExpanded : undefined
                                 }
-                                className="flex items-start gap-3 flex-1 min-w-0 text-left"
+                                aria-label={
+                                  isStacked
+                                    ? `${group.name} · ${isExpanded ? t.todayView.hideDetails : t.todayView.showDetails}`
+                                    : undefined
+                                }
+                                className="flex items-start gap-2.5 flex-1 min-w-0 text-left"
                               >
+                                {isStacked && (
+                                  <ChevronRight
+                                    aria-hidden="true"
+                                    className={`w-4 h-4 self-center shrink-0 transition-transform duration-200 ${
+                                      isExpanded
+                                        ? "rotate-90 text-emerald-600 dark:text-emerald-400"
+                                        : "rotate-0 text-slate-400 dark:text-slate-500"
+                                    }`}
+                                  />
+                                )}
                                 <FoodThumbnail
                                   imagePath={group.representativeImagePath}
                                   alt={group.name}
@@ -492,21 +510,6 @@ export function TodayView({
                                       {Math.round(group.totalFatG)}g
                                     </span>
                                   </div>
-
-                                  {isStacked && (
-                                    <div className="inline-flex items-center gap-1 mt-1.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
-                                      <ChevronDown
-                                        className={`w-3.5 h-3.5 transition-transform duration-200 ${
-                                          isExpanded ? "rotate-180" : "rotate-0"
-                                        }`}
-                                      />
-                                      <span>
-                                        {isExpanded
-                                          ? t.todayView.hideDetails
-                                          : t.todayView.showDetails}
-                                      </span>
-                                    </div>
-                                  )}
                                 </div>
                               </button>
 
