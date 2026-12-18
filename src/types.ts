@@ -2,6 +2,8 @@ export type MealType = "breakfast" | "lunch" | "dinner" | "snack";
 
 export type GoalStatus = "empty" | "under" | "onTarget" | "over";
 
+export type PrimaryGoalMetric = "calories" | "carbs" | "protein" | "fat";
+
 export interface FoodLog {
   id: number;
   date: string;
@@ -45,6 +47,7 @@ export interface DailyGoal {
   fatG: number;
   targetMinPct: number;
   targetMaxPct: number;
+  primaryMetric: PrimaryGoalMetric;
 }
 
 export interface DaySummary {
@@ -143,6 +146,19 @@ export interface AppSettings {
   theme: ThemeMode;
   language: Language;
   mealColors: MealColors;
+  appVersion: string;
+  hasGithubToken: boolean;
+}
+
+export type AppUpdateStatus = "upToDate" | "updateAvailable" | "privateRepo";
+
+export interface AppUpdateInfo {
+  currentVersion: string;
+  status: AppUpdateStatus;
+  latestVersion: string | null;
+  releaseNotes: string | null;
+  downloadUrl: string | null;
+  releasesPageUrl: string;
 }
 
 export interface PresetCategory {

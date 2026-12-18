@@ -7,16 +7,20 @@ import {
   Coffee,
   Cookie,
   Copy,
+  Download,
   ExternalLink,
   Eye,
   EyeOff,
   Gauge,
   Globe,
+  Info,
   KeyRound,
   Loader2,
+  Lock,
   Monitor,
   Moon,
   Palette,
+  RefreshCw,
   RotateCcw,
   Sparkles,
   Sun,
@@ -26,9 +30,11 @@ import {
 } from "lucide-react";
 import {
   calculateTdee,
+  checkAppUpdate,
   checkGeminiQuota,
   formatError,
   getGoal,
+  openExternalUrl,
   saveSettings,
   testGeminiConnection,
   updateGoal,
@@ -39,6 +45,7 @@ import {
   MEAL_ORDER,
   type ActivityLevel,
   type AppSettings,
+  type AppUpdateInfo,
   type DailyGoal,
   type FitnessGoal,
   type GeminiQuotaInfo,
@@ -46,6 +53,7 @@ import {
   type Language,
   type MealColors,
   type MealType,
+  type PrimaryGoalMetric,
   type TdeeResult,
   type ThemeMode,
 } from "../types";
@@ -86,6 +94,36 @@ const ACTIVITY_LEVELS: readonly ActivityLevel[] = [
 
 const FITNESS_GOALS: readonly FitnessGoal[] = ["lose", "maintain", "gain"];
 
+const AI_STUDIO_API_KEY_URL = "https://aistudio.google.com/apikey";
+const GITHUB_RELEASES_URL = "https://github.com/Apiwat-Spice/Calorust/releases";
+
+const PRIMARY_METRICS: readonly {
+  value: PrimaryGoalMetric;
+  activeCls: string;
+  dotCls: string;
+}[] = [
+  {
+    value: "calories",
+    activeCls: "bg-emerald-500 text-white border-emerald-500 shadow-xs",
+    dotCls: "bg-emerald-500",
+  },
+  {
+    value: "carbs",
+    activeCls: "bg-amber-500 text-white border-amber-500 shadow-xs",
+    dotCls: "bg-amber-500",
+  },
+  {
+    value: "protein",
+    activeCls: "bg-sky-500 text-white border-sky-500 shadow-xs",
+    dotCls: "bg-sky-500",
+  },
+  {
+    value: "fat",
+    activeCls: "bg-violet-500 text-white border-violet-500 shadow-xs",
+    dotCls: "bg-violet-500",
+  },
+];
+
 type BannerState =
   | { kind: "idle" }
   | { kind: "success"; text: string }
@@ -95,6 +133,12 @@ type QuotaState =
   | { kind: "idle" }
   | { kind: "loading" }
   | { kind: "loaded"; info: GeminiQuotaInfo }
+  | { kind: "error"; text: string };
+
+type UpdateState =
+  | { kind: "idle" }
+  | { kind: "checking" }
+  | { kind: "loaded"; info: AppUpdateInfo }
   | { kind: "error"; text: string };
 
 function normalizeModel(model: string | undefined): AllowedGeminiModel {
@@ -109,6 +153,7 @@ function gramsFromRatio(
   fatPct: number,
   targetMinPct: number,
   targetMaxPct: number,
+  primaryMetric: PrimaryGoalMetric,
 ): DailyGoal {
   return {
     calories: Math.max(0, Math.round(calories)),
@@ -117,6 +162,7 @@ function gramsFromRatio(
     fatG: Math.max(0, Math.round((calories * (fatPct / 100)) / 9)),
     targetMinPct,
     targetMaxPct,
+    primaryMetric,
   };
 }
 
@@ -156,6 +202,13 @@ export function SettingsView({
   const [appearanceOpen, setAppearanceOpen] = useState(true);
   const [geminiOpen, setGeminiOpen] = useState(true);
   const [goalOpen, setGoalOpen] = useState(true);
+  const [updateOpen, setUpdateOpen] = useState(true);
+
+  // App update section
+  const [updateState, setUpdateState] = useState<UpdateState>({ kind: "idle" });
+  const [githubTokenOpen, setGithubTokenOpen] = useState(false);
+  const [githubTokenInput, setGithubTokenInput] = useState("");
+  const [showGithubToken, setShowGithubToken] = useState(false);
 
   // Goal section
   const [goal, setGoal] = useState<DailyGoal>({
@@ -165,6 +218,7 @@ export function SettingsView({
     fatG: 56,
     targetMinPct: 90,
     targetMaxPct: 110,
+    primaryMetric: "calories",
   });
   const [ratioMode, setRatioMode] = useState(false);
   const [carbsPct, setCarbsPct] = useState(45);
@@ -202,8 +256,12 @@ export function SettingsView({
     getGoal()
       .then((g) => {
         if (cancelled) return;
-        setGoal(g);
-        const ratios = ratiosFromGoal(g);
+        const normalized: DailyGoal = {
+          ...g,
+          primaryMetric: g.primaryMetric ?? "calories",
+        };
+        setGoal(normalized);
+        const ratios = ratiosFromGoal(normalized);
         setCarbsPct(ratios.c);
         setProteinPct(ratios.p);
         setFatPct(ratios.f);
@@ -220,8 +278,55 @@ export function SettingsView({
 
   function applyRatioToGoal(nextCal: number, c: number, p: number, f: number) {
     setGoal((prev) =>
-      gramsFromRatio(nextCal, c, p, f, prev.targetMinPct, prev.targetMaxPct),
+      gramsFromRatio(
+        nextCal,
+        c,
+        p,
+        f,
+        prev.targetMinPct,
+        prev.targetMaxPct,
+        prev.primaryMetric,
+      ),
     );
+  }
+
+  async function handleOpenExternal(url: string) {
+    try {
+      await openExternalUrl(url);
+    } catch {
+      // Ignore if external URL opener is unavailable
+    }
+  }
+
+  async function handleCheckUpdate(saveTokenFirst = false) {
+    setUpdateState({ kind: "checking" });
+    const trimmedToken = githubTokenInput.trim();
+    try {
+      if (saveTokenFirst && trimmedToken.length > 0) {
+        try {
+          const updated = await saveSettings({
+            geminiApiKey: null,
+            geminiModel: null,
+            theme: null,
+            language: null,
+            githubToken: trimmedToken,
+          });
+          onSettingsUpdated(updated);
+          setGithubTokenInput("");
+        } catch {
+          // Proceed with override token check even if settings save fails
+        }
+      }
+      const info = await checkAppUpdate(
+        trimmedToken.length > 0 ? trimmedToken : null,
+      );
+      setUpdateState({ kind: "loaded", info });
+    } catch (err: unknown) {
+      setUpdateState({
+        kind: "error",
+        text: formatError(err, t.common.unknownError),
+      });
+    }
   }
 
   async function handleSaveAi() {
@@ -360,6 +465,7 @@ export function SettingsView({
       ...recommended,
       targetMinPct: goal.targetMinPct,
       targetMaxPct: goal.targetMaxPct,
+      primaryMetric: goal.primaryMetric,
     };
     setGoal(merged);
     const ratios = ratiosFromGoal(merged);
@@ -677,28 +783,39 @@ export function SettingsView({
             >
               {t.settingsView.newKeyLabel}
             </label>
-            <div className="relative">
-              <input
-                id="gemini-key-input"
-                type={showKey ? "text" : "password"}
-                value={apiKeyInput}
-                onChange={(e) => setApiKeyInput(e.target.value)}
-                placeholder="AIzaSy..."
-                className="w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 pl-3.5 pr-10 py-2.5 text-sm font-mono text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-              />
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1 min-w-0">
+                <input
+                  id="gemini-key-input"
+                  type={showKey ? "text" : "password"}
+                  value={apiKeyInput}
+                  onChange={(e) => setApiKeyInput(e.target.value)}
+                  placeholder="AIzaSy..."
+                  className="w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 pl-3.5 pr-10 py-2.5 text-sm font-mono text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowKey((s) => !s)}
+                  aria-label={
+                    showKey ? t.settingsView.hideKey : t.settingsView.showKey
+                  }
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                >
+                  {showKey ? (
+                    <EyeOff className="w-4 h-4" />
+                  ) : (
+                    <Eye className="w-4 h-4" />
+                  )}
+                </button>
+              </div>
               <button
                 type="button"
-                onClick={() => setShowKey((s) => !s)}
-                aria-label={
-                  showKey ? t.settingsView.hideKey : t.settingsView.showKey
-                }
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                onClick={() => void handleOpenExternal(AI_STUDIO_API_KEY_URL)}
+                aria-label={t.settingsView.openAiStudioKey}
+                title={t.settingsView.openAiStudioKey}
+                className="w-10 h-10 shrink-0 inline-flex items-center justify-center rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-emerald-400 text-emerald-700 dark:text-emerald-300 transition-colors"
               >
-                {showKey ? (
-                  <EyeOff className="w-4 h-4" />
-                ) : (
-                  <Eye className="w-4 h-4" />
-                )}
+                <ExternalLink className="w-4 h-4" />
               </button>
             </div>
           </div>
@@ -886,17 +1003,18 @@ export function SettingsView({
               )}
 
               <div className="flex items-center gap-2 pt-0.5">
-                <a
-                  href={quotaState.info.usageDashboardUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                <button
+                  type="button"
+                  onClick={() =>
+                    void handleOpenExternal(quotaState.info.usageDashboardUrl)
+                  }
                   className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-emerald-400 px-3 py-2 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 transition-colors"
                 >
                   <ExternalLink className="w-3.5 h-3.5 shrink-0" />
                   <span className="truncate">
                     {t.settingsView.openAiStudioUsage}
                   </span>
-                </a>
+                </button>
                 <button
                   type="button"
                   onClick={() =>
@@ -941,6 +1059,9 @@ export function SettingsView({
                 {!goalOpen && (
                   <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums truncate">
                     {goal.calories.toLocaleString()} {t.common.kcal} · {goal.targetMinPct}–{goal.targetMaxPct}%
+                    {goal.primaryMetric !== "calories"
+                      ? ` · ${t.primaryMetrics[goal.primaryMetric]}`
+                      : ""}
                   </p>
                 )}
               </div>
@@ -1192,6 +1313,57 @@ export function SettingsView({
                 </div>
               </div>
             )}
+
+            {/* Primary Goal Metric Selector */}
+            <div className="space-y-2">
+              <div>
+                <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  {t.settingsView.primaryMetricTitle}
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {t.settingsView.primaryMetricHint}
+                </p>
+              </div>
+              <div className="grid grid-cols-4 gap-1.5">
+                {PRIMARY_METRICS.map(({ value, activeCls, dotCls }) => {
+                  const active = goal.primaryMetric === value;
+                  return (
+                    <button
+                      key={value}
+                      type="button"
+                      onClick={() =>
+                        setGoal((prev) => ({ ...prev, primaryMetric: value }))
+                      }
+                      aria-pressed={active}
+                      className={`flex flex-col items-center justify-center gap-0.5 py-2 px-1 rounded-xl border text-xs font-bold transition-all ${
+                        active
+                          ? activeCls
+                          : "bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-1">
+                        {!active && (
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full ${dotCls}`}
+                            aria-hidden="true"
+                          />
+                        )}
+                        <span>{t.settingsView.primaryMetricShort[value]}</span>
+                      </span>
+                      <span
+                        className={`text-[10px] font-medium truncate max-w-full ${
+                          active
+                            ? "text-white/90"
+                            : "text-slate-500 dark:text-slate-400"
+                        }`}
+                      >
+                        {t.primaryMetrics[value]}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
             {/* On-Target Green Range (Min / Max %) */}
             <div className="rounded-2xl bg-emerald-50/60 dark:bg-emerald-500/10 border border-emerald-200/70 dark:border-emerald-500/20 p-3 space-y-2">
@@ -1467,6 +1639,234 @@ export function SettingsView({
               </div>
             )}
           </div>
+            </div>
+          )}
+        </section>
+
+        {/* App Update Section */}
+        <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4 shadow-xs space-y-3.5">
+          <button
+            type="button"
+            onClick={() => setUpdateOpen((o) => !o)}
+            aria-expanded={updateOpen}
+            className="w-full flex items-center justify-between gap-2 text-left"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="w-8 h-8 rounded-xl bg-sky-50 dark:bg-sky-500/15 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
+                <Download className="w-4 h-4" />
+              </span>
+              <div className="min-w-0">
+                <h2 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                  {t.settingsView.updateTitle}
+                </h2>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                  {t.settingsView.updateSubtitle}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <span className="px-2.5 py-1 rounded-full text-[11px] font-mono font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                v{settings?.appVersion ?? "0.1.0"}
+              </span>
+              <ChevronDown
+                className={`w-4 h-4 text-slate-400 transition-transform duration-200 ${
+                  updateOpen ? "rotate-0" : "-rotate-90"
+                }`}
+              />
+            </div>
+          </button>
+
+          {updateOpen && (
+            <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={updateState.kind === "checking"}
+                  onClick={() => void handleCheckUpdate(false)}
+                  className="flex-1 flex items-center justify-center gap-1.5 rounded-2xl bg-emerald-500 hover:bg-emerald-600 text-white py-2.5 px-3 text-xs font-bold shadow-xs disabled:opacity-50 transition-colors"
+                >
+                  {updateState.kind === "checking" ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                  ) : (
+                    <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  <span className="truncate">
+                    {updateState.kind === "checking"
+                      ? t.settingsView.checkingUpdate
+                      : t.settingsView.checkUpdate}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleOpenExternal(GITHUB_RELEASES_URL)}
+                  className="flex-1 flex items-center justify-center gap-1.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 py-2.5 px-3 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors"
+                >
+                  <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">
+                    {t.settingsView.openReleases}
+                  </span>
+                </button>
+              </div>
+
+              {updateState.kind === "error" && (
+                <div className="rounded-2xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 px-3.5 py-2.5 text-xs text-rose-700 dark:text-rose-300">
+                  {updateState.text}
+                </div>
+              )}
+
+              {updateState.kind === "loaded" &&
+                updateState.info.status === "upToDate" && (
+                  <div className="flex items-center gap-2 rounded-2xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 px-3.5 py-2.5 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+                    <Check className="w-4 h-4 shrink-0" />
+                    <span>
+                      {t.settingsView.updateUpToDate(
+                        updateState.info.currentVersion,
+                      )}
+                    </span>
+                  </div>
+                )}
+
+              {updateState.kind === "loaded" &&
+                updateState.info.status === "updateAvailable" && (
+                  <div className="rounded-2xl bg-emerald-50/80 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 p-3.5 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs font-bold text-emerald-800 dark:text-emerald-300">
+                        {t.settingsView.updateAvailableTitle(
+                          updateState.info.latestVersion ?? "",
+                        )}
+                      </p>
+                      {updateState.info.latestVersion && (
+                        <span className="shrink-0 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-500 text-white">
+                          v{updateState.info.latestVersion}
+                        </span>
+                      )}
+                    </div>
+                    {updateState.info.releaseNotes && (
+                      <p className="text-[11px] leading-relaxed text-slate-600 dark:text-slate-300 whitespace-pre-line line-clamp-4">
+                        {updateState.info.releaseNotes}
+                      </p>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleOpenExternal(
+                          updateState.info.downloadUrl ??
+                            updateState.info.releasesPageUrl,
+                        )
+                      }
+                      className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white py-2.5 px-3 text-xs font-bold shadow-xs transition-colors"
+                    >
+                      <Download className="w-3.5 h-3.5 shrink-0" />
+                      <span>{t.settingsView.downloadUpdate}</span>
+                    </button>
+                  </div>
+                )}
+
+              {updateState.kind === "loaded" &&
+                updateState.info.status === "privateRepo" && (
+                  <div className="rounded-2xl bg-amber-50/80 dark:bg-amber-500/10 border border-amber-200/80 dark:border-amber-500/30 p-3.5 space-y-2.5">
+                    <div className="flex items-start gap-2">
+                      <Info className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                      <div className="min-w-0 space-y-0.5">
+                        <p className="text-xs font-bold text-amber-800 dark:text-amber-300">
+                          {t.settingsView.updatePrivateRepoTitle}
+                        </p>
+                        <p className="text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+                          {t.settingsView.updatePrivateRepoHint}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleOpenExternal(
+                          updateState.info.releasesPageUrl,
+                        )
+                      }
+                      className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-white dark:bg-slate-900 border border-amber-300/80 dark:border-amber-500/40 hover:border-amber-400 py-2 px-3 text-xs font-semibold text-amber-800 dark:text-amber-300 transition-colors"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                      <span>{t.settingsView.openGithubDownload}</span>
+                    </button>
+                  </div>
+                )}
+
+              {/* Optional GitHub Token Toggle for Private Repo */}
+              <div className="pt-1 border-t border-slate-100 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setGithubTokenOpen((o) => !o)}
+                  aria-expanded={githubTokenOpen}
+                  className="w-full flex items-center justify-between gap-2 py-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors"
+                >
+                  <span className="flex items-center gap-1.5 min-w-0">
+                    <Lock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                    <span className="truncate">
+                      {t.settingsView.githubTokenToggle}
+                    </span>
+                    {settings?.hasGithubToken && (
+                      <span className="shrink-0 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
+                        {t.settingsView.githubTokenSaved}
+                      </span>
+                    )}
+                  </span>
+                  {githubTokenOpen ? (
+                    <ChevronUp className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  )}
+                </button>
+
+                {githubTokenOpen && (
+                  <div className="mt-2 space-y-2 rounded-2xl bg-slate-50 dark:bg-slate-800/50 p-3">
+                    <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                      {t.settingsView.githubTokenHint}
+                    </p>
+                    <div className="relative">
+                      <input
+                        id="github-token-input"
+                        type={showGithubToken ? "text" : "password"}
+                        value={githubTokenInput}
+                        onChange={(e) => setGithubTokenInput(e.target.value)}
+                        placeholder={t.settingsView.githubTokenPlaceholder}
+                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 pl-3 pr-9 py-2 text-xs font-mono text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowGithubToken((s) => !s)}
+                        aria-label={
+                          showGithubToken
+                            ? t.settingsView.hideKey
+                            : t.settingsView.showKey
+                        }
+                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                      >
+                        {showGithubToken ? (
+                          <EyeOff className="w-3.5 h-3.5" />
+                        ) : (
+                          <Eye className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={
+                        updateState.kind === "checking" ||
+                        githubTokenInput.trim().length === 0
+                      }
+                      onClick={() => void handleCheckUpdate(true)}
+                      className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-900 dark:bg-slate-700 hover:bg-slate-800 dark:hover:bg-slate-600 text-white py-2 text-xs font-semibold disabled:opacity-40 transition-colors"
+                    >
+                      {updateState.kind === "checking" ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <RefreshCw className="w-3.5 h-3.5" />
+                      )}
+                      <span>{t.settingsView.saveAndCheckUpdate}</span>
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           )}
         </section>
