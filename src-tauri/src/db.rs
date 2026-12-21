@@ -1041,6 +1041,7 @@ mod tests {
             existing_image_path: None,
             preset_category_id: None,
             preset_icon: None,
+            save_as_preset: false,
         }
     }
 
@@ -1461,5 +1462,41 @@ mod tests {
         assert_eq!(summary.today_total_tokens, 700);
         assert_eq!(summary.total_requests, 3);
         assert_eq!(summary.total_tokens, 850);
+    }
+
+    #[test]
+    fn save_food_log_input_defaults_save_as_preset_to_false() {
+        let omitted: SaveFoodLogInput = serde_json::from_str(
+            r#"{
+                "id": null,
+                "date": "2025-06-01",
+                "mealType": "lunch",
+                "name": "ข้าวมันไก่",
+                "calories": 550,
+                "carbsG": 60,
+                "proteinG": 28,
+                "fatG": 18,
+                "note": ""
+            }"#,
+        )
+        .expect("deserialize without saveAsPreset");
+        assert!(!omitted.save_as_preset);
+
+        let enabled: SaveFoodLogInput = serde_json::from_str(
+            r#"{
+                "id": null,
+                "date": "2025-06-01",
+                "mealType": "lunch",
+                "name": "ข้าวมันไก่",
+                "calories": 550,
+                "carbsG": 60,
+                "proteinG": 28,
+                "fatG": 18,
+                "note": "",
+                "saveAsPreset": true
+            }"#,
+        )
+        .expect("deserialize with saveAsPreset=true");
+        assert!(enabled.save_as_preset);
     }
 }

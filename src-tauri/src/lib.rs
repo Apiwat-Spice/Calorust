@@ -42,6 +42,7 @@ pub fn run() {
             commands::save_food_log,
             commands::delete_food_log,
             commands::get_food_image,
+            commands::download_food_image,
             commands::analyze_food_photo,
             commands::estimate_food_text,
             commands::list_preset_categories,

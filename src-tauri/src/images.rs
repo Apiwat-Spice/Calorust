@@ -4,7 +4,7 @@ use base64::Engine;
 use image::codecs::jpeg::JpegEncoder;
 use image::imageops::FilterType;
 use std::fs;
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 use uuid::Uuid;
 
 pub const DEFAULT_MAX_IMAGE_DIM: u32 = 768;
@@ -101,6 +101,64 @@ pub fn delete_food_image(images_dir: &Path, filename: &str) {
     }
 }
 
+fn sanitize_filename_slug(suggested_name: Option<&str>) -> String {
+    let raw = match suggested_name {
+        Some(name) => name.trim(),
+        None => return "photo".to_string(),
+    };
+
+    let mut slug = String::new();
+    let mut prev_dash = false;
+    for ch in raw.chars() {
+        if ch.is_ascii_alphanumeric() {
+            slug.push(ch.to_ascii_lowercase());
+            prev_dash = false;
+        } else if !slug.is_empty() && !prev_dash {
+            slug.push('-');
+            prev_dash = true;
+        }
+        if slug.len() >= 40 {
+            break;
+        }
+    }
+
+    let trimmed = slug.trim_matches('-');
+    if trimmed.is_empty() {
+        "photo".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+pub fn save_image_to_dir(
+    dir: &Path,
+    raw_base64: &str,
+    suggested_name: Option<&str>,
+) -> Result<PathBuf, AppError> {
+    fs::create_dir_all(dir)?;
+    let jpeg_bytes = compress_to_jpeg(raw_base64, 0, 92)?;
+
+    let slug = sanitize_filename_slug(suggested_name);
+    let timestamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
+    let base = format!("calorirust-{slug}-{timestamp}");
+
+    let mut dest = dir.join(format!("{base}.jpg"));
+    if dest.exists() {
+        let mut found = None;
+        for idx in 1..=999 {
+            let candidate = dir.join(format!("{base}-{idx}.jpg"));
+            if !candidate.exists() {
+                found = Some(candidate);
+                break;
+            }
+        }
+        dest = found.unwrap_or_else(|| dir.join(format!("{base}-{}.jpg", Uuid::new_v4().simple())));
+    }
+
+    fs::write(&dest, jpeg_bytes)?;
+    Ok(dest)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -152,5 +210,40 @@ mod tests {
 
         delete_food_image(dir.path(), &filename);
         assert!(load_food_image_data_url(dir.path(), &filename).is_err());
+    }
+
+    #[test]
+    fn save_image_to_dir_writes_full_res_sanitizes_and_avoids_collisions() {
+        let dir = tempdir().expect("tempdir");
+        let raw_b64 = format!("data:image/png;base64,{}", make_png_base64(900, 900));
+
+        let first = save_image_to_dir(dir.path(), &raw_b64, Some("  ../Pad Thai / #1!  "))
+            .expect("first save");
+        assert!(first.exists());
+        assert_eq!(first.parent(), Some(dir.path()));
+        let first_name = first.file_name().and_then(|n| n.to_str()).expect("utf8 name");
+        assert!(first_name.starts_with("calorirust-pad-thai-1-"));
+        assert!(first_name.ends_with(".jpg"));
+        assert!(!first_name.contains(".."));
+
+        let decoded = image::open(&first).expect("decode saved jpeg");
+        assert_eq!(decoded.width(), 900);
+        assert_eq!(decoded.height(), 900);
+
+        // Collision: saving again with the same name in the same directory must not overwrite
+        let second = save_image_to_dir(dir.path(), &raw_b64, Some("Pad Thai #1"))
+            .expect("second save");
+        assert!(second.exists());
+        assert_ne!(first, second);
+
+        // Non-ASCII or empty suggested name falls back to "photo"
+        let fallback = save_image_to_dir(dir.path(), &raw_b64, Some("ข้าวกะเพรา"))
+            .expect("fallback save");
+        let fallback_name = fallback
+            .file_name()
+            .and_then(|n| n.to_str())
+            .expect("utf8 fallback name");
+        assert!(fallback_name.starts_with("calorirust-photo-"));
+        assert!(fallback_name.ends_with(".jpg"));
     }
 }

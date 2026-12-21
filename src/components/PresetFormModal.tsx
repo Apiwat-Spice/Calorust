@@ -3,6 +3,7 @@ import {
   Camera,
   Check,
   Crop,
+  Download,
   ImagePlus,
   Loader2,
   Sparkles,
@@ -23,7 +24,17 @@ import type {
   PhotoAttachment,
   PresetCategory,
 } from "../types";
-import { readAndCompressImage } from "../utils/image";
+import {
+  applyPhotoCrop,
+  createNewPhoto,
+  downloadPhotoDataUrl,
+  getPhotoCropSourceUrl,
+  getPhotoCropTransform,
+  getPhotoPreviewUrl,
+  isPhotoCropped,
+  readAndCompressImage,
+  revertPhotoCrop,
+} from "../utils/image";
 import { ImageCropModal } from "./ImageCropModal";
 import { IconPicker, type PresetIconId } from "./PresetIcon";
 
@@ -46,21 +57,6 @@ function parseNonNegative(raw: string): number {
   const parsed = Number.parseFloat(raw);
   if (!Number.isFinite(parsed) || parsed < 0) return 0;
   return parsed;
-}
-
-function getPhotoPreviewUrl(photo: PhotoAttachment): string | null {
-  switch (photo.kind) {
-    case "none":
-      return null;
-    case "existing":
-      return photo.previewUrl;
-    case "new":
-      return photo.dataUrl;
-    default: {
-      const _exhaustive: never = photo;
-      return _exhaustive;
-    }
-  }
 }
 
 export function PresetFormModal({
@@ -99,9 +95,20 @@ export function PresetFormModal({
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [cropOpen, setCropOpen] = useState(false);
+  const [downloadingPhoto, setDownloadingPhoto] = useState(false);
+  const [downloadedPhoto, setDownloadedPhoto] = useState(false);
 
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
+  const downloadTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (downloadTimerRef.current !== null) {
+        window.clearTimeout(downloadTimerRef.current);
+      }
+    };
+  }, []);
 
   const aiBusy =
     aiState.kind === "estimatingText" || aiState.kind === "analyzingPhoto";
@@ -178,7 +185,7 @@ export function PresetFormModal({
         1024,
         t.common.readImageError,
       );
-      setPhoto({ kind: "new", dataUrl });
+      setPhoto(createNewPhoto(dataUrl));
       setAiState((prev) => (prev.kind === "error" ? { kind: "idle" } : prev));
     } catch (err: unknown) {
       setFormError(formatError(err, t.common.unknownError));
@@ -220,6 +227,27 @@ export function PresetFormModal({
         kind: "error",
         text: formatError(err, t.common.unknownError),
       });
+    }
+  }
+
+  async function handleDownloadPhoto(dataUrl: string) {
+    if (downloadingPhoto) return;
+    setDownloadingPhoto(true);
+    setFormError(null);
+    try {
+      await downloadPhotoDataUrl(dataUrl, name.trim() || undefined);
+      setDownloadedPhoto(true);
+      if (downloadTimerRef.current !== null) {
+        window.clearTimeout(downloadTimerRef.current);
+      }
+      downloadTimerRef.current = window.setTimeout(() => {
+        setDownloadedPhoto(false);
+        downloadTimerRef.current = null;
+      }, 1800);
+    } catch (err: unknown) {
+      setFormError(formatError(err, t.common.unknownError));
+    } finally {
+      setDownloadingPhoto(false);
     }
   }
 
@@ -327,15 +355,37 @@ export function PresetFormModal({
                     <Loader2 className="w-5 h-5 animate-spin text-slate-400" />
                   )}
                   {photoPreviewUrl && !saving && !aiBusy && (
-                    <button
-                      type="button"
-                      onClick={() => setCropOpen(true)}
-                      aria-label={t.cropModal.cropButton}
-                      className="absolute top-2 right-2 inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-slate-900/75 hover:bg-slate-900/90 active:scale-95 text-white text-[11px] font-semibold backdrop-blur-xs shadow-sm transition-all"
-                    >
-                      <Crop className="w-3.5 h-3.5" />
-                      <span>{t.cropModal.cropButton}</span>
-                    </button>
+                    <div className="absolute top-2 right-2 flex items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={downloadingPhoto}
+                        onClick={() => void handleDownloadPhoto(photoPreviewUrl)}
+                        aria-label={t.cropModal.downloadAria}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-slate-900/75 hover:bg-slate-900/90 active:scale-95 disabled:opacity-60 text-white text-[11px] font-semibold backdrop-blur-xs shadow-sm transition-all"
+                      >
+                        {downloadingPhoto ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : downloadedPhoto ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-400" />
+                        ) : (
+                          <Download className="w-3.5 h-3.5" />
+                        )}
+                        <span>
+                          {downloadedPhoto
+                            ? t.cropModal.downloadedButton
+                            : t.cropModal.downloadButton}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCropOpen(true)}
+                        aria-label={t.cropModal.cropButton}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-slate-900/75 hover:bg-slate-900/90 active:scale-95 text-white text-[11px] font-semibold backdrop-blur-xs shadow-sm transition-all"
+                      >
+                        <Crop className="w-3.5 h-3.5" />
+                        <span>{t.cropModal.cropButton}</span>
+                      </button>
+                    </div>
                   )}
                 </div>
 
@@ -662,19 +712,33 @@ export function PresetFormModal({
         </form>
       </div>
 
-      {cropOpen && photoPreviewUrl && (
-        <ImageCropModal
-          imageUrl={photoPreviewUrl}
-          onCancel={() => setCropOpen(false)}
-          onApply={(croppedUrl) => {
-            setPhoto({ kind: "new", dataUrl: croppedUrl });
-            setAiState((prev) =>
-              prev.kind === "error" ? { kind: "idle" } : prev,
-            );
-            setCropOpen(false);
-          }}
-        />
-      )}
+      {cropOpen &&
+        (() => {
+          const cropSourceUrl = getPhotoCropSourceUrl(photo);
+          if (!cropSourceUrl) return null;
+          return (
+            <ImageCropModal
+              imageUrl={cropSourceUrl}
+              initialTransform={getPhotoCropTransform(photo)}
+              canRevert={isPhotoCropped(photo)}
+              onRevertOriginal={() => {
+                setPhoto((prev) => revertPhotoCrop(prev));
+                setAiState((prev) =>
+                  prev.kind === "error" ? { kind: "idle" } : prev,
+                );
+                setCropOpen(false);
+              }}
+              onCancel={() => setCropOpen(false)}
+              onApply={(croppedUrl, transform) => {
+                setPhoto((prev) => applyPhotoCrop(prev, croppedUrl, transform));
+                setAiState((prev) =>
+                  prev.kind === "error" ? { kind: "idle" } : prev,
+                );
+                setCropOpen(false);
+              }}
+            />
+          );
+        })()}
     </div>
   );
 }

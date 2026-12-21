@@ -14,7 +14,7 @@ use reqwest::{Client, StatusCode};
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
-use tauri::State;
+use tauri::{Manager, State};
 
 const GEMINI_USAGE_DASHBOARD_URL: &str = "https://aistudio.google.com/usage";
 const GITHUB_RELEASES_API_URL: &str =
@@ -240,7 +240,7 @@ fn build_app_settings(db: &Database) -> Result<AppSettings, AppError> {
     let gemini_model = resolve_model(db)?;
     let theme = db
         .get_setting_raw(KV_THEME)?
-        .filter(|t| matches!(t.as_str(), "light" | "dark" | "latte" | "system"))
+        .filter(|t| matches!(t.as_str(), "light" | "dark" | "latte" | "matcha" | "system"))
         .unwrap_or_else(|| DEFAULT_THEME.to_string());
     let language = resolve_language(db)?;
     let meal_colors = resolve_meal_colors(db)?;
@@ -315,11 +315,13 @@ pub fn save_food_log(
 
     match state.db.save_food_log(&input, change.next_image_path) {
         Ok(log) => {
-            state.db.upsert_preset_from_food_log(
-                &log,
-                input.preset_category_id,
-                input.preset_icon.as_deref(),
-            )?;
+            if input.save_as_preset {
+                state.db.upsert_preset_from_food_log(
+                    &log,
+                    input.preset_category_id,
+                    input.preset_icon.as_deref(),
+                )?;
+            }
             if let Some(old_file) = change.image_to_delete_after_save {
                 delete_image_if_unreferenced(&state.db, &state.images_dir, &old_file);
             }
@@ -348,6 +350,24 @@ pub fn get_food_image(
     image_path: String,
 ) -> Result<String, AppError> {
     images::load_food_image_data_url(&state.images_dir, &image_path)
+}
+
+#[tauri::command]
+pub fn download_food_image(
+    app: tauri::AppHandle,
+    image_base64: String,
+    suggested_name: Option<String>,
+) -> Result<String, AppError> {
+    let target_dir = app
+        .path()
+        .download_dir()
+        .or_else(|_| app.path().picture_dir())
+        .or_else(|_| app.path().document_dir())
+        .map_err(|e| AppError::Io(format!("ไม่สามารถเข้าถึงโฟลเดอร์ดาวน์โหลดได้: {e}")))?;
+
+    let saved_path =
+        images::save_image_to_dir(&target_dir, &image_base64, suggested_name.as_deref())?;
+    Ok(saved_path.to_string_lossy().into_owned())
 }
 
 #[tauri::command]
@@ -484,6 +504,7 @@ pub fn quick_log_preset(
         existing_image_path: None,
         preset_category_id: preset.category_id,
         preset_icon: Some(preset.icon),
+        save_as_preset: false,
     };
 
     let log = state.db.save_food_log(&input, preset.image_path)?;
@@ -537,9 +558,9 @@ fn apply_settings(
 
     if let Some(theme_val) = theme {
         let normalized = theme_val.trim().to_ascii_lowercase();
-        if !matches!(normalized.as_str(), "light" | "dark" | "latte" | "system") {
+        if !matches!(normalized.as_str(), "light" | "dark" | "latte" | "matcha" | "system") {
             return Err(AppError::Validation(format!(
-                "ธีมไม่ถูกต้อง: {theme_val} (รองรับ light, dark, latte, system)"
+                "ธีมไม่ถูกต้อง: {theme_val} (รองรับ light, dark, latte, matcha, system)"
             )));
         }
         db.set_setting_raw(KV_THEME, &normalized)?;
@@ -931,6 +952,10 @@ mod tests {
         assert_eq!(updated.theme, "latte");
         assert_eq!(updated.language, "en");
         assert!(updated.has_github_token);
+
+        let matcha = apply_settings(&db, None, None, Some("matcha".to_string()), None, None)
+            .expect("set matcha");
+        assert_eq!(matcha.theme, "matcha");
     }
 
     #[test]

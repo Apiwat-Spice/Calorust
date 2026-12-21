@@ -54,12 +54,25 @@ export interface SaveFoodLogInput {
   existingImagePath?: string | null;
   presetCategoryId?: number | null;
   presetIcon?: string | null;
+  saveAsPreset?: boolean;
+}
+
+export interface CropTransform {
+  zoom: number;
+  x: number;
+  y: number;
 }
 
 export type PhotoAttachment =
   | { kind: "none" }
   | { kind: "existing"; path: string; previewUrl: string | null }
-  | { kind: "new"; dataUrl: string };
+  | {
+      kind: "new";
+      dataUrl: string;
+      originalDataUrl: string;
+      cropTransform?: CropTransform;
+      originalExistingPath?: string;
+    };
 
 export interface DailyGoal {
   calories: number;
@@ -139,9 +152,9 @@ export interface TdeeResult {
   recommendedGoal: DailyGoal;
 }
 
-export type ThemeMode = "light" | "dark" | "latte" | "system";
+export type ThemeMode = "light" | "dark" | "latte" | "matcha" | "system";
 
-export type ResolvedTheme = "light" | "latte" | "dark";
+export type ResolvedTheme = "light" | "latte" | "matcha" | "dark";
 
 export type Language = "th" | "en";
 

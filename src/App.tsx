@@ -51,6 +51,7 @@ type ModalState =
 
 function resolveTheme(theme: ThemeMode): ResolvedTheme {
   if (theme === "latte") return "latte";
+  if (theme === "matcha") return "matcha";
   if (theme === "dark") return "dark";
   if (theme === "light") return "light";
   return window.matchMedia("(prefers-color-scheme: dark)").matches
@@ -62,11 +63,13 @@ function applyThemeClasses(resolved: ResolvedTheme) {
   const root = document.documentElement;
   root.classList.toggle("dark", resolved === "dark");
   root.classList.toggle("latte", resolved === "latte");
+  root.classList.toggle("matcha", resolved === "matcha");
 }
 
 function nextCycleTheme(current: ResolvedTheme): ThemeMode {
   if (current === "light") return "latte";
-  if (current === "latte") return "dark";
+  if (current === "latte") return "matcha";
+  if (current === "matcha") return "dark";
   return "light";
 }
 

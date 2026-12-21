@@ -125,6 +125,8 @@ pub struct SaveFoodLogInput {
     pub preset_category_id: Option<i64>,
     #[serde(default)]
     pub preset_icon: Option<String>,
+    #[serde(default)]
+    pub save_as_preset: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

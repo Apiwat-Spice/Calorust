@@ -3,9 +3,8 @@ import {
   BookOpen,
   Camera,
   Check,
-  ChevronDown,
-  ChevronUp,
   Crop,
+  Download,
   ImagePlus,
   Loader2,
   PenLine,
@@ -34,7 +33,17 @@ import {
   type PresetCategory,
 } from "../types";
 import { formatDateShort, inferDefaultMealType } from "../utils/date";
-import { readAndCompressImage } from "../utils/image";
+import {
+  applyPhotoCrop,
+  createNewPhoto,
+  downloadPhotoDataUrl,
+  getPhotoCropSourceUrl,
+  getPhotoCropTransform,
+  getPhotoPreviewUrl,
+  isPhotoCropped,
+  readAndCompressImage,
+  revertPhotoCrop,
+} from "../utils/image";
 import { FoodThumbnail } from "./FoodThumbnail";
 import { ImageCropModal } from "./ImageCropModal";
 import { IconPicker, PresetIcon, type PresetIconId } from "./PresetIcon";
@@ -47,6 +56,7 @@ interface FoodFormState {
   proteinG: string;
   fatG: string;
   note: string;
+  saveAsPreset: boolean;
   presetCategoryId: number | null;
   presetIcon: string | null;
 }
@@ -107,6 +117,7 @@ function makeEmptyForm(note = ""): FoodFormState {
     proteinG: "",
     fatG: "",
     note,
+    saveAsPreset: false,
     presetCategoryId: null,
     presetIcon: null,
   };
@@ -121,6 +132,7 @@ function makeEditForm(log: FoodLog): FoodFormState {
     proteinG: String(Math.round(log.proteinG * 10) / 10),
     fatG: String(Math.round(log.fatG * 10) / 10),
     note: log.note,
+    saveAsPreset: false,
     presetCategoryId: null,
     presetIcon: null,
   };
@@ -138,6 +150,7 @@ function makeFormFromPreset(
     proteinG: String(Math.round(preset.proteinG * 10) / 10),
     fatG: String(Math.round(preset.fatG * 10) / 10),
     note: preset.note,
+    saveAsPreset: false,
     presetCategoryId: preset.categoryId,
     presetIcon: preset.icon,
   };
@@ -147,21 +160,6 @@ function parseNonNegative(raw: string): number {
   const parsed = Number.parseFloat(raw);
   if (!Number.isFinite(parsed) || parsed < 0) return 0;
   return parsed;
-}
-
-function getPhotoPreviewUrl(photo: PhotoAttachment): string | null {
-  switch (photo.kind) {
-    case "none":
-      return null;
-    case "existing":
-      return photo.previewUrl;
-    case "new":
-      return photo.dataUrl;
-    default: {
-      const _exhaustive: never = photo;
-      return _exhaustive;
-    }
-  }
 }
 
 export function LogFoodModal({
@@ -188,7 +186,7 @@ export function LogFoodModal({
       return {
         kind: "review",
         form: makeEmptyForm(initialPhoto.hint.trim()),
-        photo: { kind: "new", dataUrl: initialPhoto.imageDataUrl },
+        photo: createNewPhoto(initialPhoto.imageDataUrl),
       };
     }
     if (initialManualNote !== null) {
@@ -208,26 +206,46 @@ export function LogFoodModal({
   const [quickLoggingId, setQuickLoggingId] = useState<number | null>(null);
 
   const [categories, setCategories] = useState<PresetCategory[]>([]);
-  const [presetOptionsOpen, setPresetOptionsOpen] = useState(false);
   const [cropOpen, setCropOpen] = useState(false);
+  const [downloadingPhoto, setDownloadingPhoto] = useState(false);
+  const [downloadedPhoto, setDownloadedPhoto] = useState(false);
 
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
+  const downloadTimerRef = useRef<number | null>(null);
 
-  // Load presets & categories for quick-pick and optional preset categorization
   useEffect(() => {
-    if (editingLog) return;
+    return () => {
+      if (downloadTimerRef.current !== null) {
+        window.clearTimeout(downloadTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Load categories (for both create & edit) and quick-pick presets (for create)
+  useEffect(() => {
     let cancelled = false;
-    Promise.all([listFoodPresets(null, null), listPresetCategories()])
-      .then(([presets, cats]) => {
-        if (cancelled) return;
-        const sorted = [...presets].sort((a, b) => b.usageCount - a.usageCount);
-        setQuickPresets(sorted.slice(0, 6));
-        setCategories(cats);
+    listPresetCategories()
+      .then((cats) => {
+        if (!cancelled) {
+          setCategories(cats);
+        }
       })
       .catch(() => {
-        // Non-fatal: modal still works without presets
+        // Non-fatal: modal still works without categories
       });
+
+    if (!editingLog) {
+      listFoodPresets(null, null)
+        .then((presets) => {
+          if (cancelled) return;
+          const sorted = [...presets].sort((a, b) => b.usageCount - a.usageCount);
+          setQuickPresets(sorted.slice(0, 6));
+        })
+        .catch(() => {
+          // Non-fatal: modal still works without presets
+        });
+    }
     return () => {
       cancelled = true;
     };
@@ -317,6 +335,7 @@ export function LogFoodModal({
             proteinG: String(Math.round(result.proteinG * 10) / 10),
             fatG: String(Math.round(result.fatG * 10) / 10),
             note: trimmedHint || currentForm.note,
+            saveAsPreset: currentForm.saveAsPreset,
             presetCategoryId: currentForm.presetCategoryId,
             presetIcon: currentForm.presetIcon,
           },
@@ -359,13 +378,13 @@ export function LogFoodModal({
           return {
             kind: "review",
             form: makeEmptyForm(prev.hint.trim()),
-            photo: { kind: "new", dataUrl },
+            photo: createNewPhoto(dataUrl),
           };
         }
         if (prev.kind === "review") {
           return {
             ...prev,
-            photo: { kind: "new", dataUrl },
+            photo: createNewPhoto(dataUrl),
             aiMeta: undefined,
             error: undefined,
           };
@@ -413,6 +432,30 @@ export function LogFoodModal({
         error: undefined,
       };
     });
+  }
+
+  async function handleDownloadPhoto(dataUrl: string, suggestedName: string) {
+    if (downloadingPhoto) return;
+    setDownloadingPhoto(true);
+    try {
+      await downloadPhotoDataUrl(dataUrl, suggestedName.trim() || undefined);
+      setDownloadedPhoto(true);
+      if (downloadTimerRef.current !== null) {
+        window.clearTimeout(downloadTimerRef.current);
+      }
+      downloadTimerRef.current = window.setTimeout(() => {
+        setDownloadedPhoto(false);
+        downloadTimerRef.current = null;
+      }, 1800);
+    } catch (err: unknown) {
+      setFlow((prev) =>
+        prev.kind === "review"
+          ? { ...prev, error: formatError(err, t.common.unknownError) }
+          : prev,
+      );
+    } finally {
+      setDownloadingPhoto(false);
+    }
   }
 
   async function handleSave(e: React.FormEvent) {
@@ -475,6 +518,7 @@ export function LogFoodModal({
         existingImagePath,
         presetCategoryId: form.presetCategoryId,
         presetIcon: form.presetIcon,
+        saveAsPreset: form.saveAsPreset,
       });
       onSaved();
     } catch (err: unknown) {
@@ -725,15 +769,42 @@ export function LogFoodModal({
                     <Loader2 className="w-5 h-5 animate-spin text-slate-400" />
                   )}
                   {photoPreviewUrl && !isSaving && (
-                    <button
-                      type="button"
-                      onClick={() => setCropOpen(true)}
-                      aria-label={t.cropModal.cropButton}
-                      className="absolute top-2 right-2 inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-slate-900/75 hover:bg-slate-900/90 active:scale-95 text-white text-[11px] font-semibold backdrop-blur-xs shadow-sm transition-all"
-                    >
-                      <Crop className="w-3.5 h-3.5" />
-                      <span>{t.cropModal.cropButton}</span>
-                    </button>
+                    <div className="absolute top-2 right-2 flex items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={downloadingPhoto}
+                        onClick={() =>
+                          void handleDownloadPhoto(
+                            photoPreviewUrl,
+                            flow.form.name,
+                          )
+                        }
+                        aria-label={t.cropModal.downloadAria}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-slate-900/75 hover:bg-slate-900/90 active:scale-95 disabled:opacity-60 text-white text-[11px] font-semibold backdrop-blur-xs shadow-sm transition-all"
+                      >
+                        {downloadingPhoto ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : downloadedPhoto ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-400" />
+                        ) : (
+                          <Download className="w-3.5 h-3.5" />
+                        )}
+                        <span>
+                          {downloadedPhoto
+                            ? t.cropModal.downloadedButton
+                            : t.cropModal.downloadButton}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCropOpen(true)}
+                        aria-label={t.cropModal.cropButton}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-slate-900/75 hover:bg-slate-900/90 active:scale-95 text-white text-[11px] font-semibold backdrop-blur-xs shadow-sm transition-all"
+                      >
+                        <Crop className="w-3.5 h-3.5" />
+                        <span>{t.cropModal.cropButton}</span>
+                      </button>
+                    </div>
                   )}
                   {aiMeta && (
                     <span
@@ -1008,80 +1079,83 @@ export function LogFoodModal({
               />
             </div>
 
-            {/* Optional Preset Category & Icon for new logs */}
-            {!editingLog && (
-              <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 px-3.5 py-2.5">
-                <button
-                  type="button"
+            {/* Optional Save as Preset Checkbox */}
+            <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 px-3.5 py-2.5">
+              <label
+                htmlFor="log-save-as-preset"
+                className="flex items-start gap-2.5 cursor-pointer select-none"
+              >
+                <input
+                  id="log-save-as-preset"
+                  type="checkbox"
                   disabled={isSaving}
-                  onClick={() => setPresetOptionsOpen((o) => !o)}
-                  className="w-full flex items-center justify-between gap-2 text-left"
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <BookOpen className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                    <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 truncate">
-                      {t.logModal.autoSavePresetHint}
+                  checked={flow.form.saveAsPreset}
+                  onChange={(e) =>
+                    updateFormField("saveAsPreset", e.target.checked)
+                  }
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300 dark:border-slate-600 accent-emerald-500 cursor-pointer shrink-0"
+                />
+                <div className="min-w-0 flex-1">
+                  <span className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    {t.logModal.saveAsPresetLabel}
+                  </span>
+                  <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+                    {t.logModal.saveAsPresetHint}
+                  </span>
+                </div>
+              </label>
+
+              {flow.form.saveAsPreset && (
+                <div className="mt-3 pt-2.5 border-t border-slate-200/70 dark:border-slate-700/70 space-y-3">
+                  <div>
+                    <label
+                      htmlFor="log-preset-cat"
+                      className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1"
+                    >
+                      {t.logModal.presetCategoryOptional}
+                    </label>
+                    <select
+                      id="log-preset-cat"
+                      disabled={isSaving}
+                      value={
+                        flow.form.presetCategoryId === null
+                          ? ""
+                          : String(flow.form.presetCategoryId)
+                      }
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        updateFormField(
+                          "presetCategoryId",
+                          val === "" ? null : Number(val),
+                        );
+                      }}
+                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs text-slate-900 dark:text-white"
+                    >
+                      <option value="">{t.logModal.autoCategoryOption}</option>
+                      {categories.map((cat) => (
+                        <option key={cat.id} value={String(cat.id)}>
+                          {categoryLabel(cat)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <span className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
+                      {t.logModal.presetIconOptional}
                     </span>
+                    <IconPicker
+                      value={flow.form.presetIcon ?? "utensils"}
+                      onChange={(nextIcon: PresetIconId) =>
+                        updateFormField("presetIcon", nextIcon)
+                      }
+                      lang={lang}
+                      compact
+                    />
                   </div>
-                  {presetOptionsOpen ? (
-                    <ChevronUp className="w-4 h-4 text-slate-400 shrink-0" />
-                  ) : (
-                    <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
-                  )}
-                </button>
-
-                {presetOptionsOpen && (
-                  <div className="mt-3 pt-2.5 border-t border-slate-200/70 dark:border-slate-700/70 space-y-3">
-                    <div>
-                      <label
-                        htmlFor="log-preset-cat"
-                        className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1"
-                      >
-                        {t.logModal.presetCategoryOptional}
-                      </label>
-                      <select
-                        id="log-preset-cat"
-                        disabled={isSaving}
-                        value={
-                          flow.form.presetCategoryId === null
-                            ? ""
-                            : String(flow.form.presetCategoryId)
-                        }
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          updateFormField(
-                            "presetCategoryId",
-                            val === "" ? null : Number(val),
-                          );
-                        }}
-                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs text-slate-900 dark:text-white"
-                      >
-                        <option value="">{t.logModal.autoCategoryOption}</option>
-                        {categories.map((cat) => (
-                          <option key={cat.id} value={String(cat.id)}>
-                            {categoryLabel(cat)}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div>
-                      <span className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
-                        {t.logModal.presetIconOptional}
-                      </span>
-                      <IconPicker
-                        value={flow.form.presetIcon ?? "utensils"}
-                        onChange={(nextIcon: PresetIconId) =>
-                          updateFormField("presetIcon", nextIcon)
-                        }
-                        lang={lang}
-                        compact
-                      />
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
+                </div>
+              )}
+            </div>
 
             <div className="flex items-center gap-2 pt-1">
               {!editingLog && !isSaving && (
@@ -1173,18 +1247,33 @@ export function LogFoodModal({
       {cropOpen &&
         flow.kind === "review" &&
         (() => {
-          const cropSourceUrl = getPhotoPreviewUrl(flow.photo);
+          const cropSourceUrl = getPhotoCropSourceUrl(flow.photo);
           if (!cropSourceUrl) return null;
           return (
             <ImageCropModal
               imageUrl={cropSourceUrl}
-              onCancel={() => setCropOpen(false)}
-              onApply={(croppedUrl) => {
+              initialTransform={getPhotoCropTransform(flow.photo)}
+              canRevert={isPhotoCropped(flow.photo)}
+              onRevertOriginal={() => {
                 setFlow((prev) =>
                   prev.kind === "review"
                     ? {
                         ...prev,
-                        photo: { kind: "new", dataUrl: croppedUrl },
+                        photo: revertPhotoCrop(prev.photo),
+                        aiMeta: undefined,
+                        error: undefined,
+                      }
+                    : prev,
+                );
+                setCropOpen(false);
+              }}
+              onCancel={() => setCropOpen(false)}
+              onApply={(croppedUrl, transform) => {
+                setFlow((prev) =>
+                  prev.kind === "review"
+                    ? {
+                        ...prev,
+                        photo: applyPhotoCrop(prev.photo, croppedUrl, transform),
                         aiMeta: undefined,
                         error: undefined,
                       }

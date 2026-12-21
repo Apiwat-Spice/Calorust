@@ -133,6 +133,10 @@ export interface Strings {
   cropModal: {
     title: string;
     cropButton: string;
+    downloadButton: string;
+    downloadedButton: string;
+    downloadAria: string;
+    revertOriginal: string;
     hint: string;
     zoomIn: string;
     zoomOut: string;
@@ -200,7 +204,8 @@ export interface Strings {
     notePlaceholder: string;
     reanalyzeWithNote: string;
     nameRequired: string;
-    autoSavePresetHint: string;
+    saveAsPresetLabel: string;
+    saveAsPresetHint: string;
     presetCategoryOptional: string;
     presetIconOptional: string;
     autoCategoryOption: string;
@@ -415,7 +420,7 @@ const TH_STRINGS: Strings = {
     quickAddTo: (dateLabel) => `กด + เพื่อเพิ่มลง ${dateLabel} มื้อ:`,
     emptyTitle: "ยังไม่มีเมนูประจำ",
     emptySubtitle:
-      "สร้างเมนูที่กินบ่อย หรือบันทึกอาหารจากหน้าแรก ระบบจะจำเก็บไว้ให้กดเพิ่มใน 1 แตะ",
+      "สร้างเมนูที่กินบ่อย หรือติ๊ก \"บันทึกเป็นเมนูประจำด้วย\" ตอนบันทึกอาหารเพื่อกดเพิ่มใน 1 แตะ",
     emptySearch: "ไม่พบเมนูประจำที่ตรงกับคำค้นหา",
     createFirstPreset: "สร้างเมนูประจำแรก",
     addButton: "เพิ่ม",
@@ -439,6 +444,10 @@ const TH_STRINGS: Strings = {
   cropModal: {
     title: "ครอปรูปอาหาร",
     cropButton: "ครอป",
+    downloadButton: "โหลดรูป",
+    downloadedButton: "โหลดแล้ว",
+    downloadAria: "ดาวน์โหลดรูปภาพ",
+    revertOriginal: "กลับเป็นรูปเดิม",
     hint: "ลากเพื่อจัดตำแหน่ง และซูมให้พอดีกรอบสี่เหลี่ยม",
     zoomIn: "ซูมเข้า",
     zoomOut: "ซูมออก",
@@ -510,7 +519,8 @@ const TH_STRINGS: Strings = {
     notePlaceholder: "เช่น กินครึ่งจาน ไม่เอาหนัง",
     reanalyzeWithNote: "วิเคราะห์ใหม่พร้อมโน้ต",
     nameRequired: "กรุณาระบุชื่ออาหาร",
-    autoSavePresetHint: "บันทึกเข้าเมนูประจำให้อัตโนมัติ",
+    saveAsPresetLabel: "บันทึกเป็นเมนูประจำด้วย",
+    saveAsPresetHint: "ติ๊กเพื่อเก็บไว้ในเมนูประจำสำหรับกดเพิ่มครั้งถัดไป",
     presetCategoryOptional: "หมวดหมู่เมนูประจำ (ไม่บังคับ)",
     presetIconOptional: "ไอคอนเมนูประจำ",
     autoCategoryOption: "อัตโนมัติ (ตามค่าเริ่มต้น)",
@@ -609,6 +619,7 @@ const TH_STRINGS: Strings = {
     themes: {
       light: "สว่าง",
       latte: "ลาเต้",
+      matcha: "มัทฉะ",
       dark: "มืด",
       system: "ตามระบบ",
     },
@@ -763,7 +774,7 @@ const EN_STRINGS: Strings = {
     quickAddTo: (dateLabel) => `Tap + to log to ${dateLabel} as:`,
     emptyTitle: "No presets yet",
     emptySubtitle:
-      "Create your favorite foods or log any meal — it auto-saves here for 1-tap logging.",
+      "Create your favorite foods or check \"Save as preset\" when logging a meal for 1-tap logging.",
     emptySearch: "No presets match your search",
     createFirstPreset: "Create first preset",
     addButton: "Add",
@@ -787,6 +798,10 @@ const EN_STRINGS: Strings = {
   cropModal: {
     title: "Crop Food Photo",
     cropButton: "Crop",
+    downloadButton: "Save",
+    downloadedButton: "Saved",
+    downloadAria: "Download photo",
+    revertOriginal: "Original",
     hint: "Drag to reposition and zoom to fit the square frame",
     zoomIn: "Zoom in",
     zoomOut: "Zoom out",
@@ -859,7 +874,8 @@ const EN_STRINGS: Strings = {
     notePlaceholder: "e.g. half portion, no skin",
     reanalyzeWithNote: "Re-analyze with Note",
     nameRequired: "Please enter a food name",
-    autoSavePresetHint: "Auto-saved to Presets",
+    saveAsPresetLabel: "Save as preset",
+    saveAsPresetHint: "Check to keep this meal in Presets for 1-tap logging",
     presetCategoryOptional: "Preset Category (optional)",
     presetIconOptional: "Preset Icon",
     autoCategoryOption: "Auto (default)",
@@ -958,6 +974,7 @@ const EN_STRINGS: Strings = {
     themes: {
       light: "Light",
       latte: "Latte",
+      matcha: "Matcha",
       dark: "Dark",
       system: "System",
     },

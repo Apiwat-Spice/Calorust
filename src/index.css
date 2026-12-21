@@ -2,6 +2,7 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 @custom-variant latte (&:where(.latte, .latte *));
+@custom-variant matcha (&:where(.matcha, .matcha *));
 
 html.latte {
   --color-white: #fffcf7;
@@ -24,6 +25,28 @@ html.latte {
   --color-emerald-700: #773f1e;
 }
 
+html.matcha {
+  --color-white: #ffffff;
+  --color-slate-50: #f1ebe1;
+  --color-slate-100: #e7dfd1;
+  --color-slate-200: #c0cfb2;
+  --color-slate-300: #a7bc9b;
+  --color-slate-400: #768f76;
+  --color-slate-500: #5c755e;
+  --color-slate-600: #44624a;
+  --color-slate-700: #354e3a;
+  --color-slate-800: #293e2e;
+  --color-slate-900: #1f3023;
+  --color-slate-950: #162319;
+  --color-emerald-50: #eef3ea;
+  --color-emerald-100: #dbe6d3;
+  --color-emerald-200: #c0cfb2;
+  --color-emerald-400: #8ba888;
+  --color-emerald-500: #44624a;
+  --color-emerald-600: #37513d;
+  --color-emerald-700: #2b4130;
+}
+
 @layer base {
   html {
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans Thai",
@@ -38,6 +61,11 @@ html.latte {
   html.latte body {
     background-color: #f7f0e6;
     color: #2e1f16;
+  }
+
+  html.matcha body {
+    background-color: #f1ebe1;
+    color: #1f3023;
   }
 }
 

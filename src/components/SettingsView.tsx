@@ -15,6 +15,7 @@ import {
   Globe,
   Info,
   KeyRound,
+  Leaf,
   Loader2,
   Lock,
   Monitor,
@@ -613,11 +614,12 @@ export function SettingsView({
             <h2 className="text-sm font-bold text-slate-900 dark:text-white">
               {t.settingsView.themeTitle}
             </h2>
-            <div className="grid grid-cols-4 gap-2">
+            <div className="grid grid-cols-5 gap-1.5">
               {(
                 [
                   { value: "light", icon: Sun, swatch: "bg-[#f8fafc] border-[#cbd5e1]" },
                   { value: "latte", icon: Coffee, swatch: "bg-[#f7f0e6] border-[#b06437]" },
+                  { value: "matcha", icon: Leaf, swatch: "bg-[#f1ebe1] border-[#44624a]" },
                   { value: "dark", icon: Moon, swatch: "bg-[#0f172a] border-[#334155]" },
                   { value: "system", icon: Monitor, swatch: "bg-gradient-to-br from-[#f8fafc] to-[#0f172a] border-[#94a3b8]" },
                 ] as const

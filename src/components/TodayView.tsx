@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Coffee,
   Cookie,
+  Leaf,
   Loader2,
   Minus,
   Moon,
@@ -65,7 +66,8 @@ const MEAL_ICON: Record<MealType, typeof Coffee> = {
 
 const NEXT_THEME_KEY: Record<ResolvedTheme, ResolvedTheme> = {
   light: "latte",
-  latte: "dark",
+  latte: "matcha",
+  matcha: "dark",
   dark: "light",
 };
 
@@ -246,6 +248,9 @@ export function TodayView({
               {resolvedTheme === "light" && <Sun className="w-4 h-4" />}
               {resolvedTheme === "latte" && (
                 <Coffee className="w-4 h-4 text-emerald-600" />
+              )}
+              {resolvedTheme === "matcha" && (
+                <Leaf className="w-4 h-4 text-emerald-600" />
               )}
               {resolvedTheme === "dark" && <Moon className="w-4 h-4" />}
             </button>

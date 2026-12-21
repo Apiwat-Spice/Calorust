@@ -71,6 +71,13 @@ export function getFoodImage(imagePath: string): Promise<string> {
   return promise;
 }
 
+export function downloadFoodImage(
+  imageBase64: string,
+  suggestedName: string | null = null,
+): Promise<string> {
+  return invoke<string>("download_food_image", { imageBase64, suggestedName });
+}
+
 export function analyzeFoodPhoto(
   imageBase64: string,
   note: string | null,
