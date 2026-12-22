@@ -14,7 +14,7 @@ Mobile calorie and macro tracker built with **Rust + Tauri 2.0**, local **SQLite
 
 - Node.js 18+
 - Rust (`rustup`, toolchain `stable-x86_64-pc-windows-gnu` or MSVC Build Tools on Windows)
-- Free Gemini API key from [Google AI Studio](https://aistudio.google.com/apikey)
+- Free Gemini API key from [Google AI Studio](https://aistudio.google.com/api-keys) (or OpenAI / OpenRouter / Claude / Groq / Custom endpoint)
 
 ## Run on Windows (Mobile Viewport)
 
@@ -48,3 +48,17 @@ cargo +stable-x86_64-pc-windows-gnu test --lib
    npx tauri android init
    npx tauri android build --apk
    ```
+
+## Release Summary
+
+### v0.4
+- **Welcome Onboarding + Coffee Map**: First-run setup for language, theme, AI key, TDEE, editable goal (% or g), and sample photo preset, with animated Coffee Map progress and in-app tips.
+- **Multi-Provider AI**: Added OpenAI, OpenRouter, Claude, Groq, and Custom OpenAI-compatible endpoints alongside Gemini, plus text-only **Analyze with Note**, collapsible API How-To, delete key button, and missing-key badge.
+- **OS Notifications**: Master toggle + 3 modes (morning/noon/evening, end-of-day deficit alert, inactivity nudge) for selected nutrients (`Cal`, `C`, `P`, `F`) on Windows and Android.
+- **Export CSV & Clear Data**: Export calorie history (All / Year / Month / Week) or all Presets to UTF-8 BOM CSV; added Clear Data tab with confirmation popups (including full reset to Welcome).
+- **UI & UX**: Rebranded to **Calorust** with mobile logo, full-screen Daily Summary Save/Share card, **Lavender** theme, `-1%/+1%` percentage goal slider, fixed stuck-`0` numeric inputs, Preset macro filter/sort and Grid tap-to-edit, 1-day week stepper, and Settings cards closed by default unless AI/Goal is unset.
+
+### v0.3
+- **Matcha Theme**: Added Matcha green-cream theme in Settings and quick theme cycler.
+- **Reversible Crop & Photo Download**: Preserved original image when cropping (up to 4x zoom, revert to original), AI analysis on cropped area, and Download Photo button.
+- **Opt-in Preset Saving**: Changed automatic preset saving to an opt-in checkbox with category and icon picker.
