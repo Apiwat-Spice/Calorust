@@ -15,6 +15,10 @@ use std::sync::{Mutex, MutexGuard};
 pub const KV_GOAL_JSON: &str = "goal_json";
 pub const KV_GEMINI_API_KEY: &str = "gemini_api_key";
 pub const KV_GEMINI_MODEL: &str = "gemini_model";
+pub const KV_AI_PROVIDER: &str = "ai_provider";
+pub const KV_OTHER_AI_API_KEY: &str = "other_ai_api_key";
+pub const KV_OTHER_AI_MODEL: &str = "other_ai_model";
+pub const KV_OTHER_AI_BASE_URL: &str = "other_ai_base_url";
 pub const KV_THEME: &str = "theme";
 pub const KV_LANGUAGE: &str = "language";
 pub const KV_MEAL_COLORS_JSON: &str = "meal_colors_json";
@@ -22,6 +26,7 @@ pub const KV_GITHUB_TOKEN: &str = "github_token";
 const KV_PRESET_CATEGORIES_SEEDED: &str = "preset_categories_seeded";
 
 pub const DEFAULT_GEMINI_MODEL: &str = "gemini-3.5-flash-lite";
+pub const DEFAULT_AI_PROVIDER: &str = "gemini";
 pub const DEFAULT_THEME: &str = "system";
 pub const DEFAULT_LANGUAGE: &str = "th";
 const DEFAULT_PRESET_ICON: &str = "utensils";
@@ -787,6 +792,112 @@ impl Database {
             |row| row.get(0),
         )?;
         Ok(referenced != 0)
+    }
+
+    pub fn clear_food_presets(&self) -> Result<Vec<String>, AppError> {
+        let conn = self.lock_conn()?;
+        let mut stmt = conn.prepare(
+            "SELECT DISTINCT image_path FROM food_presets WHERE image_path IS NOT NULL AND image_path != ''",
+        )?;
+        let paths = stmt
+            .query_map([], |row| row.get::<_, String>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        drop(stmt);
+        conn.execute("DELETE FROM food_presets", [])?;
+        Ok(paths)
+    }
+
+    pub fn clear_food_logs(&self) -> Result<Vec<String>, AppError> {
+        let conn = self.lock_conn()?;
+        let mut stmt = conn.prepare(
+            "SELECT DISTINCT image_path FROM food_logs WHERE image_path IS NOT NULL AND image_path != ''",
+        )?;
+        let paths = stmt
+            .query_map([], |row| row.get::<_, String>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        drop(stmt);
+        conn.execute("DELETE FROM food_logs", [])?;
+        Ok(paths)
+    }
+
+    pub fn list_food_logs_for_export(
+        &self,
+        start_date: Option<&str>,
+        end_date: Option<&str>,
+    ) -> Result<Vec<FoodLog>, AppError> {
+        let conn = self.lock_conn()?;
+        match (start_date, end_date) {
+            (Some(start), Some(end)) => {
+                parse_iso_date(start)?;
+                parse_iso_date(end)?;
+                let mut stmt = conn.prepare(
+                    "SELECT id, date, meal_type, name, calories, carbs_g, protein_g, fat_g, note, image_path, created_at
+                     FROM food_logs
+                     WHERE date >= ?1 AND date <= ?2
+                     ORDER BY date DESC, id DESC",
+                )?;
+                let logs = stmt
+                    .query_map(params![start, end], row_to_food_log)?
+                    .collect::<Result<Vec<_>, _>>()?;
+                Ok(logs)
+            }
+            _ => {
+                let mut stmt = conn.prepare(
+                    "SELECT id, date, meal_type, name, calories, carbs_g, protein_g, fat_g, note, image_path, created_at
+                     FROM food_logs
+                     ORDER BY date DESC, id DESC",
+                )?;
+                let logs = stmt
+                    .query_map([], row_to_food_log)?
+                    .collect::<Result<Vec<_>, _>>()?;
+                Ok(logs)
+            }
+        }
+    }
+
+    pub fn clear_api_keys(&self) -> Result<(), AppError> {
+        let conn = self.lock_conn()?;
+        for key in [
+            KV_GEMINI_API_KEY,
+            KV_GEMINI_MODEL,
+            KV_AI_PROVIDER,
+            KV_OTHER_AI_API_KEY,
+            KV_OTHER_AI_MODEL,
+            KV_OTHER_AI_BASE_URL,
+        ] {
+            conn.execute("DELETE FROM app_kv WHERE key = ?1", params![key])?;
+        }
+        conn.execute("DELETE FROM ai_usage_logs", [])?;
+        Ok(())
+    }
+
+    pub fn clear_daily_goal(&self) -> Result<(), AppError> {
+        self.delete_setting_raw(KV_GOAL_JSON)
+    }
+
+    pub fn clear_all_data(&self) -> Result<Vec<String>, AppError> {
+        let conn = self.lock_conn()?;
+        let mut stmt = conn.prepare(
+            "SELECT DISTINCT image_path FROM (
+                SELECT image_path FROM food_logs WHERE image_path IS NOT NULL AND image_path != ''
+                UNION
+                SELECT image_path FROM food_presets WHERE image_path IS NOT NULL AND image_path != ''
+            )",
+        )?;
+        let paths = stmt
+            .query_map([], |row| row.get::<_, String>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        drop(stmt);
+
+        conn.execute("DELETE FROM food_logs", [])?;
+        conn.execute("DELETE FROM food_presets", [])?;
+        conn.execute("DELETE FROM preset_categories WHERE is_system = 0", [])?;
+        conn.execute("DELETE FROM ai_usage_logs", [])?;
+        conn.execute(
+            "DELETE FROM app_kv WHERE key != ?1",
+            params![KV_PRESET_CATEGORIES_SEEDED],
+        )?;
+        Ok(paths)
     }
 
     pub fn record_ai_usage(

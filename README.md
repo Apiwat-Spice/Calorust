@@ -1,4 +1,4 @@
-# CaloriRust
+# Calorust
 
 Mobile calorie and macro tracker built with **Rust + Tauri 2.0**, local **SQLite**, and free-tier **Gemini Vision API** (`gemini-3.5-flash-lite`).
 

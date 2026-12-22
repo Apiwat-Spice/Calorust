@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowUpRight,
   ChevronLeft,
@@ -80,9 +80,64 @@ export function CalendarView({
   const [mutatingGroupKey, setMutatingGroupKey] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [useShortMetrics, setUseShortMetrics] = useState(false);
+  const subtitleRef = useRef<HTMLParagraphElement | null>(null);
+  const lastSubtitleWidthRef = useRef(0);
 
   const today = todayIso();
   const weekdaysShort = useMemo(() => getWeekdaysShort(lang), [lang]);
+
+  const primaryMetrics = useMemo(
+    () =>
+      dayDetail
+        ? normalizePrimaryMetrics(dayDetail.summary.goal.primaryMetrics)
+        : null,
+    [dayDetail],
+  );
+  const subtitleKey = dayDetail
+    ? `${dayDetail.summary.date}|${Math.round(dayDetail.summary.totalCalories)}|${Math.round(dayDetail.summary.goal.calories)}|${dayDetail.summary.status}|${primaryMetrics?.join(",") ?? ""}|${lang}`
+    : "";
+
+  useEffect(() => {
+    setUseShortMetrics(false);
+    lastSubtitleWidthRef.current = 0;
+  }, [subtitleKey]);
+
+  useLayoutEffect(() => {
+    const el = subtitleRef.current;
+    if (!el || useShortMetrics || !primaryMetrics || isDefaultPrimaryMetrics(primaryMetrics)) {
+      return;
+    }
+    const checkWrap = () => {
+      const style = window.getComputedStyle(el);
+      const lineHeight = Number.parseFloat(style.lineHeight) || 16;
+      lastSubtitleWidthRef.current = el.clientWidth;
+      if (el.getBoundingClientRect().height > lineHeight * 1.35) {
+        setUseShortMetrics(true);
+      }
+    };
+    checkWrap();
+  }, [subtitleKey, useShortMetrics, primaryMetrics]);
+
+  useEffect(() => {
+    const el = subtitleRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver((entries) => {
+      const width = entries[0]?.contentRect.width ?? 0;
+      if (width > lastSubtitleWidthRef.current + 1 && useShortMetrics) {
+        setUseShortMetrics(false);
+      } else if (!useShortMetrics && width > 0) {
+        const style = window.getComputedStyle(el);
+        const lineHeight = Number.parseFloat(style.lineHeight) || 16;
+        lastSubtitleWidthRef.current = width;
+        if (el.getBoundingClientRect().height > lineHeight * 1.35) {
+          setUseShortMetrics(true);
+        }
+      }
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [useShortMetrics, subtitleKey]);
 
   useEffect(() => {
     let cancelled = false;
@@ -395,43 +450,49 @@ export function CalendarView({
         {/* Selected Day Summary Card */}
         <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4 shadow-xs space-y-4">
           <div className="flex items-center justify-between gap-2">
-            <div>
+            <div className="min-w-0 flex-1">
               <h2 className="text-sm font-bold text-slate-900 dark:text-white">
                 {formatDateFull(activeDate, lang)}
               </h2>
               {dayDetail && (
-                <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
+                <p
+                  ref={subtitleRef}
+                  className="text-xs text-slate-500 dark:text-slate-400 tabular-nums mt-0.5"
+                >
                   {Math.round(dayDetail.summary.totalCalories).toLocaleString()}{" "}
                   /{" "}
                   {Math.round(dayDetail.summary.goal.calories).toLocaleString()}{" "}
                   {t.common.kcal} · {t.status[dayDetail.summary.status]}
-                  {(() => {
-                    const metrics = normalizePrimaryMetrics(
-                      dayDetail.summary.goal.primaryMetrics,
-                    );
-                    if (isDefaultPrimaryMetrics(metrics)) return null;
-                    return ` (${metrics.map((m) => t.primaryMetrics[m]).join(" + ")})`;
-                  })()}
+                  {primaryMetrics && !isDefaultPrimaryMetrics(primaryMetrics)
+                    ? ` (${primaryMetrics
+                        .map((m) =>
+                          useShortMetrics
+                            ? t.settingsView.primaryMetricShort[m]
+                            : t.primaryMetrics[m],
+                        )
+                        .join(" + ")})`
+                    : null}
                 </p>
               )}
             </div>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={() => onAddFoodForDate(activeDate)}
                 aria-label={t.calendarView.addFoodAria}
-                className="w-8 h-8 rounded-xl flex items-center justify-center bg-emerald-500 hover:bg-emerald-600 text-white transition-colors"
+                className="w-8 h-8 rounded-xl shrink-0 flex items-center justify-center bg-emerald-500 hover:bg-emerald-600 text-white transition-colors"
               >
                 <Plus className="w-4 h-4" />
               </button>
               <button
                 type="button"
                 onClick={() => onJumpToDate(activeDate)}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors"
+                aria-label={t.calendarView.openDay}
+                title={t.calendarView.openDay}
+                className="w-8 h-8 rounded-xl shrink-0 flex items-center justify-center bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors"
               >
-                {t.calendarView.openDay}
-                <ArrowUpRight className="w-3.5 h-3.5" />
+                <ArrowUpRight className="w-4 h-4" />
               </button>
             </div>
           </div>

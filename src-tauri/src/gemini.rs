@@ -519,6 +519,438 @@ pub async fn get_model_info(api_key: &str, model: &str) -> Result<GeminiModelInf
     Err(map_http_error(status, normalized_model, &body))
 }
 
+const STRUCTURED_JSON_SYSTEM_PROMPT: &str = concat!(
+    "Return ONLY a single valid JSON object with these exact camelCase keys: ",
+    "\"name\" (string), \"calories\" (number), \"carbsG\" (number), \"proteinG\" (number), ",
+    "\"fatG\" (number), \"servingDescription\" (string), \"confidence\" (\"high\" | \"medium\" | \"low\"), ",
+    "\"notes\" (string). Do not wrap in markdown code fences or include any text outside the JSON object."
+);
+
+fn extract_json_object(raw: &str) -> &str {
+    let cleaned = strip_markdown_fences(raw);
+    if cleaned.starts_with('{') && cleaned.ends_with('}') {
+        return cleaned;
+    }
+    if let (Some(start), Some(end)) = (cleaned.find('{'), cleaned.rfind('}')) {
+        if start < end {
+            return &cleaned[start..=end];
+        }
+    }
+    cleaned
+}
+
+fn parse_nutrition_json_text(text: &str) -> Result<GeminiAnalysisResult, AppError> {
+    let cleaned = extract_json_object(text);
+    let mut parsed: GeminiAnalysisResult = serde_json::from_str(cleaned)
+        .map_err(|e| AppError::GeminiParse(format!("แปลง JSON โภชนาการไม่สำเร็จ: {e}")))?;
+
+    parsed.name = if parsed.name.trim().is_empty() {
+        "อาหารไม่ทราบชื่อ".to_string()
+    } else {
+        parsed.name.trim().to_string()
+    };
+    parsed.calories = clamp_non_negative(parsed.calories).round();
+    parsed.carbs_g = clamp_non_negative(parsed.carbs_g);
+    parsed.protein_g = clamp_non_negative(parsed.protein_g);
+    parsed.fat_g = clamp_non_negative(parsed.fat_g);
+    parsed.serving_description = parsed.serving_description.trim().to_string();
+    parsed.confidence = normalize_confidence(&parsed.confidence);
+    parsed.notes = parsed.notes.trim().to_string();
+
+    Ok(parsed)
+}
+
+fn openai_compatible_endpoint(provider: &str, base_url: Option<&str>) -> Result<String, AppError> {
+    let base = match provider {
+        "openai" => "https://api.openai.com/v1".to_string(),
+        "openrouter" => "https://openrouter.ai/api/v1".to_string(),
+        "groq" => "https://api.groq.com/openai/v1".to_string(),
+        "custom" => {
+            let trimmed = base_url.unwrap_or("").trim().trim_end_matches('/');
+            if trimmed.is_empty() {
+                return Err(AppError::Validation(
+                    "กรุณาระบุ Base URL สำหรับ Custom Model".to_string(),
+                ));
+            }
+            if !trimmed.starts_with("https://") && !trimmed.starts_with("http://") {
+                return Err(AppError::Validation(
+                    "Base URL ต้องขึ้นต้นด้วย https:// หรือ http://".to_string(),
+                ));
+            }
+            trimmed.to_string()
+        }
+        other => {
+            return Err(AppError::Validation(format!(
+                "ไม่รองรับ AI provider: {other}"
+            )));
+        }
+    };
+
+    if base.ends_with("/chat/completions") {
+        Ok(base)
+    } else {
+        Ok(format!("{base}/chat/completions"))
+    }
+}
+
+fn map_provider_http_error(provider: &str, status: StatusCode, model: &str, body: &str) -> AppError {
+    let detail = extract_api_error_message(body);
+    match status.as_u16() {
+        401 | 403 => AppError::InvalidApiKey,
+        429 => AppError::RateLimited,
+        404 => match detail {
+            Some(msg) => AppError::GeminiApi(format!(
+                "ไม่พบโมเดล {model} บน {provider} ({msg})"
+            )),
+            None => AppError::GeminiApi(format!(
+                "ไม่พบโมเดล {model} บน {provider} กรุณาตรวจสอบชื่อโมเดล"
+            )),
+        },
+        code => match detail {
+            Some(msg) => AppError::GeminiApi(format!("{provider} ตอบกลับสถานะ {code} ({msg})")),
+            None => AppError::GeminiApi(format!("{provider} ตอบกลับสถานะ {code}")),
+        },
+    }
+}
+
+fn parse_openai_response(
+    body: &str,
+) -> Result<(GeminiAnalysisResult, Option<GeminiTokenUsage>), AppError> {
+    let parsed: Value = serde_json::from_str(body)
+        .map_err(|e| AppError::GeminiParse(format!("โครงสร้างตอบกลับไม่ถูกต้อง: {e}")))?;
+
+    let content_val = parsed
+        .pointer("/choices/0/message/content")
+        .ok_or_else(|| AppError::GeminiParse("AI ไม่ได้ส่งข้อความผลลัพธ์กลับมา".to_string()))?;
+
+    let text = if let Some(s) = content_val.as_str() {
+        s.to_string()
+    } else if let Some(arr) = content_val.as_array() {
+        arr.iter()
+            .filter_map(|item| item.get("text").and_then(Value::as_str))
+            .collect::<Vec<_>>()
+            .join("\n")
+    } else {
+        return Err(AppError::GeminiParse(
+            "AI ไม่ได้ส่งข้อความผลลัพธ์กลับมา".to_string(),
+        ));
+    };
+
+    let usage = parsed.get("usage").map(|u| {
+        let prompt = u.get("prompt_tokens").and_then(Value::as_u64).unwrap_or(0);
+        let output = u
+            .get("completion_tokens")
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
+        let total = u
+            .get("total_tokens")
+            .and_then(Value::as_u64)
+            .unwrap_or(prompt.saturating_add(output));
+        GeminiTokenUsage {
+            prompt_token_count: prompt,
+            candidates_token_count: output,
+            total_token_count: total,
+        }
+    });
+
+    let result = parse_nutrition_json_text(&text)?;
+    Ok((result, usage))
+}
+
+fn parse_anthropic_response(
+    body: &str,
+) -> Result<(GeminiAnalysisResult, Option<GeminiTokenUsage>), AppError> {
+    let parsed: Value = serde_json::from_str(body)
+        .map_err(|e| AppError::GeminiParse(format!("โครงสร้างตอบกลับไม่ถูกต้อง: {e}")))?;
+
+    let text = parsed
+        .get("content")
+        .and_then(Value::as_array)
+        .and_then(|arr| {
+            arr.iter()
+                .filter_map(|block| block.get("text").and_then(Value::as_str))
+                .find(|s| !s.trim().is_empty())
+        })
+        .ok_or_else(|| AppError::GeminiParse("Claude ไม่ได้ส่งข้อความผลลัพธ์กลับมา".to_string()))?;
+
+    let usage = parsed.get("usage").map(|u| {
+        let prompt = u.get("input_tokens").and_then(Value::as_u64).unwrap_or(0);
+        let output = u.get("output_tokens").and_then(Value::as_u64).unwrap_or(0);
+        GeminiTokenUsage {
+            prompt_token_count: prompt,
+            candidates_token_count: output,
+            total_token_count: prompt.saturating_add(output),
+        }
+    });
+
+    let result = parse_nutrition_json_text(text)?;
+    Ok((result, usage))
+}
+
+async fn send_openai_compatible_request(
+    provider: &str,
+    api_key: &str,
+    model: &str,
+    base_url: Option<&str>,
+    user_content: Value,
+) -> Result<(GeminiAnalysisResult, Option<GeminiTokenUsage>), AppError> {
+    if provider != "custom" && api_key.trim().is_empty() {
+        return Err(AppError::MissingApiKey);
+    }
+    if model.trim().is_empty() {
+        return Err(AppError::Validation("กรุณาระบุชื่อโมเดล AI".to_string()));
+    }
+
+    let url = openai_compatible_endpoint(provider, base_url)?;
+    let payload = json!({
+        "model": model.trim(),
+        "temperature": 0.2,
+        "messages": [
+            { "role": "system", "content": STRUCTURED_JSON_SYSTEM_PROMPT },
+            { "role": "user", "content": user_content }
+        ]
+    });
+
+    let client = Client::builder()
+        .timeout(Duration::from_secs(REQUEST_TIMEOUT_SECS))
+        .build()
+        .map_err(|e| AppError::GeminiApi(e.to_string()))?;
+
+    let mut req = client.post(&url).json(&payload);
+    if !api_key.trim().is_empty() {
+        req = req.bearer_auth(api_key.trim());
+    }
+    if provider == "openrouter" {
+        req = req
+            .header("HTTP-Referer", "https://calorust.app")
+            .header("X-Title", "Calorust");
+    }
+
+    let resp = req.send().await.map_err(|e| {
+        if e.is_timeout() {
+            AppError::GeminiApi(format!("หมดเวลาเชื่อมต่อ {provider} API กรุณาลองใหม่อีกครั้ง"))
+        } else {
+            AppError::GeminiApi(format!("ไม่สามารถเชื่อมต่อ {provider} ได้: {e}"))
+        }
+    })?;
+
+    let status = resp.status();
+    let body = resp
+        .text()
+        .await
+        .map_err(|e| AppError::GeminiApi(e.to_string()))?;
+
+    if status.is_success() {
+        return parse_openai_response(&body);
+    }
+
+    Err(map_provider_http_error(provider, status, model, &body))
+}
+
+async fn send_anthropic_request(
+    api_key: &str,
+    model: &str,
+    user_content: Value,
+) -> Result<(GeminiAnalysisResult, Option<GeminiTokenUsage>), AppError> {
+    if api_key.trim().is_empty() {
+        return Err(AppError::MissingApiKey);
+    }
+    if model.trim().is_empty() {
+        return Err(AppError::Validation("กรุณาระบุชื่อโมเดล Claude".to_string()));
+    }
+
+    let payload = json!({
+        "model": model.trim(),
+        "max_tokens": 1024,
+        "temperature": 0.2,
+        "system": STRUCTURED_JSON_SYSTEM_PROMPT,
+        "messages": [
+            { "role": "user", "content": user_content }
+        ]
+    });
+
+    let client = Client::builder()
+        .timeout(Duration::from_secs(REQUEST_TIMEOUT_SECS))
+        .build()
+        .map_err(|e| AppError::GeminiApi(e.to_string()))?;
+
+    let resp = client
+        .post("https://api.anthropic.com/v1/messages")
+        .header("x-api-key", api_key.trim())
+        .header("anthropic-version", "2023-06-01")
+        .json(&payload)
+        .send()
+        .await
+        .map_err(|e| {
+            if e.is_timeout() {
+                AppError::GeminiApi("หมดเวลาเชื่อมต่อ Claude API กรุณาลองใหม่อีกครั้ง".to_string())
+            } else {
+                AppError::GeminiApi(format!("ไม่สามารถเชื่อมต่อ Claude API ได้: {e}"))
+            }
+        })?;
+
+    let status = resp.status();
+    let body = resp
+        .text()
+        .await
+        .map_err(|e| AppError::GeminiApi(e.to_string()))?;
+
+    if status.is_success() {
+        return parse_anthropic_response(&body);
+    }
+
+    Err(map_provider_http_error("Claude", status, model, &body))
+}
+
+pub async fn analyze_food_photo_with_provider(
+    provider: &str,
+    api_key: &str,
+    model: &str,
+    base_url: Option<&str>,
+    image_base64: &str,
+    note: Option<&str>,
+    language: &str,
+) -> Result<(GeminiAnalysisResult, Option<GeminiTokenUsage>), AppError> {
+    if provider == "gemini" {
+        return analyze_food_photo(api_key, model, image_base64, note, language).await;
+    }
+
+    let jpeg_bytes = compress_to_jpeg(image_base64, DEFAULT_MAX_IMAGE_DIM, DEFAULT_JPEG_QUALITY)?;
+    let encoded_jpeg = BASE64_STANDARD.encode(jpeg_bytes);
+    let prompt = build_food_prompt(note, language);
+
+    if provider == "anthropic" {
+        let content = json!([
+            {
+                "type": "image",
+                "source": {
+                    "type": "base64",
+                    "media_type": "image/jpeg",
+                    "data": encoded_jpeg
+                }
+            },
+            { "type": "text", "text": prompt }
+        ]);
+        return send_anthropic_request(api_key, model, content).await;
+    }
+
+    let content = json!([
+        { "type": "text", "text": prompt },
+        {
+            "type": "image_url",
+            "image_url": {
+                "url": format!("data:image/jpeg;base64,{encoded_jpeg}")
+            }
+        }
+    ]);
+    send_openai_compatible_request(provider, api_key, model, base_url, content).await
+}
+
+pub async fn estimate_food_text_with_provider(
+    provider: &str,
+    api_key: &str,
+    model: &str,
+    base_url: Option<&str>,
+    food_name: &str,
+    note: Option<&str>,
+    language: &str,
+) -> Result<(GeminiAnalysisResult, Option<GeminiTokenUsage>), AppError> {
+    if provider == "gemini" {
+        return estimate_food_text(api_key, model, food_name, note, language).await;
+    }
+    if food_name.trim().is_empty() {
+        return Err(AppError::Validation("กรุณาระบุชื่ออาหาร".to_string()));
+    }
+
+    let prompt = build_text_estimation_prompt(food_name, note, language);
+    if provider == "anthropic" {
+        return send_anthropic_request(api_key, model, json!(prompt)).await;
+    }
+
+    send_openai_compatible_request(provider, api_key, model, base_url, json!(prompt)).await
+}
+
+pub async fn test_connection_with_provider(
+    provider: &str,
+    api_key: &str,
+    model: &str,
+    base_url: Option<&str>,
+) -> Result<(String, Option<GeminiTokenUsage>), AppError> {
+    if provider == "gemini" {
+        return test_connection(api_key, model).await;
+    }
+    if provider != "custom" && api_key.trim().is_empty() {
+        return Err(AppError::MissingApiKey);
+    }
+    if model.trim().is_empty() {
+        return Err(AppError::Validation("กรุณาระบุชื่อโมเดล AI".to_string()));
+    }
+
+    let client = Client::builder()
+        .timeout(Duration::from_secs(25))
+        .build()
+        .map_err(|e| AppError::GeminiApi(e.to_string()))?;
+
+    if provider == "anthropic" {
+        let payload = json!({
+            "model": model.trim(),
+            "max_tokens": 16,
+            "messages": [{ "role": "user", "content": "Reply OK" }]
+        });
+        let resp = client
+            .post("https://api.anthropic.com/v1/messages")
+            .header("x-api-key", api_key.trim())
+            .header("anthropic-version", "2023-06-01")
+            .json(&payload)
+            .send()
+            .await
+            .map_err(|e| AppError::GeminiApi(format!("ไม่สามารถเชื่อมต่อ Claude API ได้: {e}")))?;
+
+        let status = resp.status();
+        let body = resp
+            .text()
+            .await
+            .map_err(|e| AppError::GeminiApi(e.to_string()))?;
+        if status.is_success() {
+            return Ok((format!("เชื่อมต่อสำเร็จ ({model})"), None));
+        }
+        return Err(map_provider_http_error("Claude", status, model, &body));
+    }
+
+    let url = openai_compatible_endpoint(provider, base_url)?;
+    let payload = json!({
+        "model": model.trim(),
+        "max_tokens": 16,
+        "messages": [{ "role": "user", "content": "Reply OK" }]
+    });
+
+    let mut req = client.post(&url).json(&payload);
+    if !api_key.trim().is_empty() {
+        req = req.bearer_auth(api_key.trim());
+    }
+    if provider == "openrouter" {
+        req = req
+            .header("HTTP-Referer", "https://calorust.app")
+            .header("X-Title", "Calorust");
+    }
+
+    let resp = req
+        .send()
+        .await
+        .map_err(|e| AppError::GeminiApi(format!("ไม่สามารถเชื่อมต่อ {provider} ได้: {e}")))?;
+
+    let status = resp.status();
+    let body = resp
+        .text()
+        .await
+        .map_err(|e| AppError::GeminiApi(e.to_string()))?;
+
+    if status.is_success() {
+        return Ok((format!("เชื่อมต่อสำเร็จ ({model})"), None));
+    }
+    Err(map_provider_http_error(provider, status, model, &body))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

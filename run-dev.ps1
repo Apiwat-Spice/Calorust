@@ -21,5 +21,5 @@ foreach ($dir in $mingwCandidates) {
 
 $env:RUSTUP_TOOLCHAIN = "stable-x86_64-pc-windows-gnu"
 
-Write-Host "Starting CaloriRust (Tauri 2.0 Mobile Viewport)..." -ForegroundColor Green
+Write-Host "Starting Calorust (Tauri 2.0 Mobile Viewport)..." -ForegroundColor Green
 npx tauri dev -- --bin calori-rust

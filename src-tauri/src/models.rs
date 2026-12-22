@@ -346,9 +346,15 @@ pub struct AppSettings {
     pub has_api_key: bool,
     pub api_key_source: String,
     pub gemini_model: String,
+    pub ai_provider: String,
+    pub other_api_key_masked: String,
+    pub has_other_api_key: bool,
+    pub other_model: String,
+    pub other_base_url: String,
     pub theme: String,
     pub language: String,
     pub meal_colors: MealColors,
+    pub has_daily_goal: bool,
     pub app_version: String,
     pub has_github_token: bool,
 }
@@ -362,6 +368,14 @@ pub struct AppUpdateInfo {
     pub release_notes: Option<String>,
     pub download_url: Option<String>,
     pub releases_page_url: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportCsvResult {
+    pub filename: String,
+    pub saved_path: String,
+    pub row_count: usize,
 }
 
 #[derive(Debug, Error)]

@@ -152,9 +152,20 @@ export interface TdeeResult {
   recommendedGoal: DailyGoal;
 }
 
-export type ThemeMode = "light" | "dark" | "latte" | "matcha" | "system";
+export type ThemeMode =
+  | "light"
+  | "dark"
+  | "latte"
+  | "matcha"
+  | "lavender"
+  | "system";
 
-export type ResolvedTheme = "light" | "latte" | "matcha" | "dark";
+export type ResolvedTheme =
+  | "light"
+  | "latte"
+  | "matcha"
+  | "lavender"
+  | "dark";
 
 export type Language = "th" | "en";
 
@@ -172,14 +183,30 @@ export const DEFAULT_MEAL_COLORS: MealColors = {
   snack: "#7B1760",
 };
 
+export type AiProvider =
+  | "gemini"
+  | "openai"
+  | "openrouter"
+  | "anthropic"
+  | "groq"
+  | "custom";
+
+export type OtherAiProvider = Exclude<AiProvider, "gemini">;
+
 export interface AppSettings {
   geminiApiKeyMasked: string;
   hasApiKey: boolean;
   apiKeySource: "settings" | "env" | "none";
   geminiModel: string;
+  aiProvider: AiProvider;
+  otherApiKeyMasked: string;
+  hasOtherApiKey: boolean;
+  otherModel: string;
+  otherBaseUrl: string;
   theme: ThemeMode;
   language: Language;
   mealColors: MealColors;
+  hasDailyGoal: boolean;
   appVersion: string;
   hasGithubToken: boolean;
 }
@@ -193,6 +220,16 @@ export interface AppUpdateInfo {
   releaseNotes: string | null;
   downloadUrl: string | null;
   releasesPageUrl: string;
+}
+
+export type ExportCsvKind = "calories" | "presets";
+
+export type ExportCaloriesRange = "all" | "year" | "month" | "week";
+
+export interface ExportCsvResult {
+  filename: string;
+  savedPath: string;
+  rowCount: number;
 }
 
 export interface PresetCategory {

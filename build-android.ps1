@@ -18,7 +18,7 @@ $env:NDK_HOME = "D:\DevCache\Android\Sdk\ndk\27.2.12479018"
 $env:RUSTUP_TOOLCHAIN = "stable-x86_64-pc-windows-gnu"
 $env:PATH = "$env:USERPROFILE\.cargo\bin;$mingwBin;$env:JAVA_HOME\bin;$env:ANDROID_HOME\platform-tools;$env:PATH"
 
-Write-Host "Building CaloriRust Android APK (arm64)..." -ForegroundColor Green
+Write-Host "Building Calorust Android APK (arm64)..." -ForegroundColor Green
 npx tauri android build --apk --target aarch64
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
@@ -26,7 +26,7 @@ $buildTools = Get-ChildItem "$env:ANDROID_HOME\build-tools" -Directory | Sort-Ob
 $ksPath = "D:\DevCache\Android\calorirust-release.jks"
 $unsignedApk = "src-tauri\gen\android\app\build\outputs\apk\universal\release\app-universal-release-unsigned.apk"
 $alignedApk = "D:\DevCache\Android\app-aligned.apk"
-$signedApk = "Calorust-v0.3-android-arm64.apk"
+$signedApk = "Calorust-v0.4-android-arm64.apk"
 
 & "$($buildTools.FullName)\zipalign.exe" -f -p 4 $unsignedApk $alignedApk
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

@@ -24,6 +24,10 @@ import {
 import { PresetsView } from "./components/PresetsView";
 import { SettingsView } from "./components/SettingsView";
 import { TodayView } from "./components/TodayView";
+import {
+  isOnboardingCompleted,
+  WelcomeOnboarding,
+} from "./components/WelcomeOnboarding";
 import { I18nProvider, useI18n } from "./i18n";
 import {
   DEFAULT_MEAL_COLORS,
@@ -38,6 +42,14 @@ import {
   type ThemeMode,
 } from "./types";
 import { getWeekDates, todayIso } from "./utils/date";
+import {
+  checkAndFireScheduledNotifications,
+  loadNotificationSettings,
+  saveNotificationSettings,
+  syncAndroidNotificationSchedule,
+  touchLastActiveTimestamp,
+  type NotificationSettings,
+} from "./utils/notifications";
 
 type ModalState =
   | { kind: "closed" }
@@ -52,6 +64,7 @@ type ModalState =
 function resolveTheme(theme: ThemeMode): ResolvedTheme {
   if (theme === "latte") return "latte";
   if (theme === "matcha") return "matcha";
+  if (theme === "lavender") return "lavender";
   if (theme === "dark") return "dark";
   if (theme === "light") return "light";
   return window.matchMedia("(prefers-color-scheme: dark)").matches
@@ -64,12 +77,14 @@ function applyThemeClasses(resolved: ResolvedTheme) {
   root.classList.toggle("dark", resolved === "dark");
   root.classList.toggle("latte", resolved === "latte");
   root.classList.toggle("matcha", resolved === "matcha");
+  root.classList.toggle("lavender", resolved === "lavender");
 }
 
 function nextCycleTheme(current: ResolvedTheme): ThemeMode {
   if (current === "light") return "latte";
   if (current === "latte") return "matcha";
-  if (current === "matcha") return "dark";
+  if (current === "matcha") return "lavender";
+  if (current === "lavender") return "dark";
   return "light";
 }
 
@@ -94,7 +109,7 @@ function AppShell({
   onMealColorsChange,
   onCycleTheme,
 }: AppShellProps) {
-  const { t } = useI18n();
+  const { lang, t } = useI18n();
   const [activeTab, setActiveTab] = useState<ActiveTab>("today");
   const [selectedDate, setSelectedDate] = useState<string>(() => todayIso());
 
@@ -105,6 +120,66 @@ function AppShell({
   const [refreshKey, setRefreshKey] = useState(0);
 
   const [modal, setModal] = useState<ModalState>({ kind: "closed" });
+  const [apiKeyAlertDismissed, setApiKeyAlertDismissed] = useState(false);
+  const [welcomeMode, setWelcomeMode] = useState<"closed" | "firstRun" | "debug">(
+    () => (isOnboardingCompleted() ? "closed" : "firstRun"),
+  );
+  const [notificationSettings, setNotificationSettings] =
+    useState<NotificationSettings>(() => loadNotificationSettings());
+
+  function handleNotificationSettingsChange(next: NotificationSettings) {
+    setNotificationSettings(next);
+    saveNotificationSettings(next);
+  }
+
+  useEffect(() => {
+    touchLastActiveTimestamp();
+  }, [refreshKey]);
+
+  useEffect(() => {
+    const today = todayIso();
+    const todayDetail =
+      dayDetail && dayDetail.summary.date === today ? dayDetail : null;
+
+    if (todayDetail) {
+      syncAndroidNotificationSchedule(notificationSettings, todayDetail, lang);
+      void checkAndFireScheduledNotifications(
+        notificationSettings,
+        todayDetail,
+        lang,
+      );
+    } else if (notificationSettings.enabled) {
+      void getDayDetail(today)
+        .then((fresh) => {
+          syncAndroidNotificationSchedule(notificationSettings, fresh, lang);
+          void checkAndFireScheduledNotifications(
+            notificationSettings,
+            fresh,
+            lang,
+          );
+        })
+        .catch(() => {
+          syncAndroidNotificationSchedule(notificationSettings, null, lang);
+        });
+    } else {
+      syncAndroidNotificationSchedule(notificationSettings, null, lang);
+    }
+
+    if (!notificationSettings.enabled) return;
+    const timer = window.setInterval(() => {
+      void getDayDetail(todayIso())
+        .then((fresh) =>
+          checkAndFireScheduledNotifications(notificationSettings, fresh, lang),
+        )
+        .catch(() => {
+          // Ignore polling error
+        });
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [notificationSettings, dayDetail, lang]);
+
+  const showApiKeyAlert =
+    settings !== null && !settings.hasApiKey && !apiKeyAlertDismissed;
 
   const loadDayData = useCallback(
     async (date: string) => {
@@ -133,6 +208,15 @@ function AppShell({
 
   function triggerRefresh() {
     setRefreshKey((k) => k + 1);
+  }
+
+  function handleGoalUpdated() {
+    triggerRefresh();
+    void getSettings()
+      .then((next) => onSettingsUpdated(next))
+      .catch(() => {
+        // Keep current settings if refresh fails
+      });
   }
 
   async function handleDeleteFood(id: number) {
@@ -236,11 +320,19 @@ function AppShell({
           <SettingsView
             settings={settings}
             mealColors={mealColors}
+            notificationSettings={notificationSettings}
+            showApiKeyAlert={showApiKeyAlert}
+            onDismissApiKeyAlert={() => setApiKeyAlertDismissed(true)}
             onSettingsUpdated={onSettingsUpdated}
             onLanguageChange={onLanguageChange}
             onThemeChange={onThemeChange}
             onMealColorsChange={onMealColorsChange}
-            onGoalUpdated={triggerRefresh}
+            onNotificationSettingsChange={handleNotificationSettingsChange}
+            onGoalUpdated={handleGoalUpdated}
+            onResetToWelcome={() => {
+              setActiveTab("today");
+              setWelcomeMode("firstRun");
+            }}
           />
         )}
 
@@ -303,9 +395,19 @@ function AppShell({
                       : "text-slate-400 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
                   }`}
                 >
-                  <Icon
-                    className={`w-5 h-5 ${active ? "stroke-[2.4]" : "stroke-[1.8]"}`}
-                  />
+                  <span className="relative inline-flex">
+                    <Icon
+                      className={`w-5 h-5 ${active ? "stroke-[2.4]" : "stroke-[1.8]"}`}
+                    />
+                    {id === "settings" && showApiKeyAlert && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute -top-1.5 -right-2 w-4 h-4 rounded-full bg-rose-500 text-white text-[10px] font-extrabold leading-none flex items-center justify-center ring-2 ring-white dark:ring-slate-900 shadow-xs"
+                      >
+                        !
+                      </span>
+                    )}
+                  </span>
                   <span className="text-[10px] font-semibold truncate max-w-full px-0.5">
                     {label}
                   </span>
@@ -328,6 +430,21 @@ function AppShell({
             onClose={() => setModal({ kind: "closed" })}
             onSaved={() => {
               setModal({ kind: "closed" });
+              triggerRefresh();
+            }}
+          />
+        )}
+
+        {welcomeMode !== "closed" && (
+          <WelcomeOnboarding
+            settings={settings}
+            isDebug={welcomeMode === "debug"}
+            onSettingsUpdated={onSettingsUpdated}
+            onLanguageChange={onLanguageChange}
+            onThemeChange={onThemeChange}
+            onGoalUpdated={handleGoalUpdated}
+            onComplete={() => {
+              setWelcomeMode("closed");
               triggerRefresh();
             }}
           />

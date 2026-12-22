@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ArrowDown,
+  ArrowUp,
+  Beef,
   BookOpen,
   Check,
   ChevronLeft,
   ChevronRight,
+  Croissant,
+  Flower2,
   FolderPlus,
   LayoutGrid,
   List,
@@ -11,6 +16,7 @@ import {
   Pencil,
   Plus,
   Search,
+  SlidersHorizontal,
   Trash2,
   X,
 } from "lucide-react";
@@ -48,6 +54,41 @@ type PresetModalState =
   | { kind: "edit"; preset: FoodPreset };
 
 type PresetViewMode = "list" | "grid";
+type MacroSortMetric = "carbs" | "protein" | "fat";
+type SortDirection = "asc" | "desc";
+
+const MACRO_SORT_OPTIONS: readonly {
+  key: MacroSortMetric;
+  short: "C" | "P" | "F";
+  icon: typeof Croissant;
+  activeCls: string;
+  badgeCls: string;
+}[] = [
+  {
+    key: "carbs",
+    short: "C",
+    icon: Croissant,
+    activeCls: "bg-amber-500 text-white border-amber-500 shadow-xs",
+    badgeCls:
+      "bg-amber-50 dark:bg-amber-500/15 border-amber-400 text-amber-700 dark:text-amber-300",
+  },
+  {
+    key: "protein",
+    short: "P",
+    icon: Beef,
+    activeCls: "bg-sky-500 text-white border-sky-500 shadow-xs",
+    badgeCls:
+      "bg-sky-50 dark:bg-sky-500/15 border-sky-400 text-sky-700 dark:text-sky-300",
+  },
+  {
+    key: "fat",
+    short: "F",
+    icon: Flower2,
+    activeCls: "bg-violet-500 text-white border-violet-500 shadow-xs",
+    badgeCls:
+      "bg-violet-50 dark:bg-violet-500/15 border-violet-400 text-violet-700 dark:text-violet-300",
+  },
+];
 
 const PRESETS_VIEW_MODE_KEY = "calorirust.presetsViewMode";
 
@@ -167,6 +208,25 @@ export function PresetsView({
   const suppressCategoryClickRef = useRef(false);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
   const [canScrollRight, setCanScrollRight] = useState(false);
+
+  const [sortMetric, setSortMetric] = useState<MacroSortMetric | null>(null);
+  const [sortDir, setSortDir] = useState<SortDirection>("desc");
+  const [sortMenuOpen, setSortMenuOpen] = useState(false);
+  const sortMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!sortMenuOpen) return;
+    function handlePointerDown(e: MouseEvent) {
+      if (
+        sortMenuRef.current &&
+        !sortMenuRef.current.contains(e.target as Node)
+      ) {
+        setSortMenuOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handlePointerDown);
+    return () => document.removeEventListener("mousedown", handlePointerDown);
+  }, [sortMenuOpen]);
 
   const updateCategoryScrollState = useCallback(() => {
     const el = categoryBarRef.current;
@@ -312,7 +372,7 @@ export function PresetsView({
 
   const filteredPresets = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return presets.filter((preset) => {
+    const list = presets.filter((preset) => {
       if (filter.kind === "category" && preset.categoryId !== filter.id) {
         return false;
       }
@@ -330,7 +390,20 @@ export function PresetsView({
       }
       return true;
     });
-  }, [presets, filter, searchQuery, categoryById]);
+
+    if (!sortMetric) return list;
+
+    const getVal = (p: FoodPreset) => {
+      if (sortMetric === "carbs") return p.carbsG;
+      if (sortMetric === "protein") return p.proteinG;
+      return p.fatG;
+    };
+
+    return [...list].sort((a, b) => {
+      const diff = getVal(a) - getVal(b);
+      return sortDir === "asc" ? diff : -diff;
+    });
+  }, [presets, filter, searchQuery, categoryById, sortMetric, sortDir]);
 
   async function handleQuickLog(preset: FoodPreset) {
     setLoggingPresetId(preset.id);
@@ -462,6 +535,134 @@ export function PresetsView({
               placeholder={t.presetsView.searchPlaceholder}
               className="w-full rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 pl-9 pr-3.5 py-2 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500"
             />
+          </div>
+
+          {/* Macro Sort/Filter Dropdown Trigger (between Search & List/Grid) */}
+          <div ref={sortMenuRef} className="relative shrink-0">
+            {(() => {
+              const activeOpt = sortMetric
+                ? MACRO_SORT_OPTIONS.find((o) => o.key === sortMetric)
+                : null;
+              return (
+                <button
+                  type="button"
+                  onClick={() => setSortMenuOpen((o) => !o)}
+                  aria-label={t.presetsView.sortMacroAria}
+                  aria-expanded={sortMenuOpen}
+                  title={t.presetsView.sortMacroAria}
+                  className={`h-8 px-2.5 rounded-2xl border inline-flex items-center justify-center gap-1 text-xs font-bold transition-all ${
+                    activeOpt
+                      ? activeOpt.badgeCls
+                      : sortMenuOpen
+                        ? "bg-white dark:bg-slate-800 border-emerald-400 text-emerald-600 dark:text-emerald-400"
+                        : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                  }`}
+                >
+                  {activeOpt ? (
+                    <>
+                      <span>{activeOpt.short}</span>
+                      {sortDir === "asc" ? (
+                        <ArrowUp className="w-3.5 h-3.5 stroke-[2.5]" />
+                      ) : (
+                        <ArrowDown className="w-3.5 h-3.5 stroke-[2.5]" />
+                      )}
+                    </>
+                  ) : (
+                    <SlidersHorizontal className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              );
+            })()}
+
+            {sortMenuOpen && (
+              <div className="absolute right-0 mt-2 w-72 z-30 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                    {t.presetsView.sortByMacroTitle}
+                  </span>
+                  {sortMetric && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSortMetric(null);
+                        setSortMenuOpen(false);
+                      }}
+                      className="text-xs font-semibold text-rose-500 hover:text-rose-600"
+                    >
+                      {t.presetsView.sortReset}
+                    </button>
+                  )}
+                </div>
+
+                {/* Carb / Protein / Fat single-select */}
+                <div className="grid grid-cols-3 gap-2">
+                  {MACRO_SORT_OPTIONS.map((opt) => {
+                    const active = sortMetric === opt.key;
+                    const MacroIcon = opt.icon;
+                    const fullLabel =
+                      opt.key === "carbs"
+                        ? t.common.carbs
+                        : opt.key === "protein"
+                          ? t.common.protein
+                          : t.common.fat;
+                    return (
+                      <button
+                        key={opt.key}
+                        type="button"
+                        onClick={() =>
+                          setSortMetric((prev) =>
+                            prev === opt.key ? null : opt.key,
+                          )
+                        }
+                        className={`flex flex-col items-center justify-center gap-1 py-2.5 px-2 rounded-2xl border text-xs font-bold transition-all ${
+                          active
+                            ? opt.activeCls
+                            : "bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                        }`}
+                      >
+                        <MacroIcon className="w-4 h-4 shrink-0" />
+                        <span className="truncate max-w-full">{fullLabel}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Low -> High / High -> Low */}
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSortDir("asc");
+                      if (!sortMetric) setSortMetric("protein");
+                    }}
+                    className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-2xl border text-xs font-semibold transition-all ${
+                      sortDir === "asc"
+                        ? "bg-emerald-500 text-white border-emerald-500 shadow-xs"
+                        : "bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                    }`}
+                  >
+                    <ArrowUp className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{t.presetsView.sortLowToHigh}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSortDir("desc");
+                      if (!sortMetric) setSortMetric("protein");
+                    }}
+                    className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-2xl border text-xs font-semibold transition-all ${
+                      sortDir === "desc"
+                        ? "bg-emerald-500 text-white border-emerald-500 shadow-xs"
+                        : "bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                    }`}
+                  >
+                    <ArrowDown className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{t.presetsView.sortHighToLow}</span>
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           <div
@@ -675,7 +876,13 @@ export function PresetsView({
                   key={preset.id}
                   className="min-w-0 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-1 shadow-xs flex flex-col"
                 >
-                  <div className="relative aspect-square w-full rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-800 border border-slate-200/60 dark:border-slate-700/60">
+                  <button
+                    type="button"
+                    onClick={() => setPresetModal({ kind: "edit", preset })}
+                    aria-label={`${t.common.edit} ${preset.name}`}
+                    title={`${t.common.edit} ${preset.name}`}
+                    className="relative aspect-square w-full rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-800 border border-slate-200/60 dark:border-slate-700/60 cursor-pointer active:scale-[0.98] transition-transform block text-left"
+                  >
                     <PresetGridThumb
                       imagePath={preset.imagePath}
                       icon={preset.icon}
@@ -684,7 +891,7 @@ export function PresetsView({
                     <span className="absolute bottom-1 left-1 max-w-[calc(100%-0.5rem)] truncate bg-slate-950/70 text-white text-[9px] font-bold leading-none px-1.5 py-0.5 rounded-md tabular-nums">
                       {Math.round(preset.calories)}
                     </span>
-                  </div>
+                  </button>
 
                   <h3
                     title={preset.name}

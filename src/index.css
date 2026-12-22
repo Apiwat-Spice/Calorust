@@ -3,6 +3,7 @@
 @custom-variant dark (&:where(.dark, .dark *));
 @custom-variant latte (&:where(.latte, .latte *));
 @custom-variant matcha (&:where(.matcha, .matcha *));
+@custom-variant lavender (&:where(.lavender, .lavender *));
 
 html.latte {
   --color-white: #fffcf7;
@@ -47,6 +48,28 @@ html.matcha {
   --color-emerald-700: #2b4130;
 }
 
+html.lavender {
+  --color-white: #fdfbff;
+  --color-slate-50: #f6f2fb;
+  --color-slate-100: #ede5f7;
+  --color-slate-200: #dccce9;
+  --color-slate-300: #ccb4e0;
+  --color-slate-400: #9f7ed4;
+  --color-slate-500: #7d52cc;
+  --color-slate-600: #5c36a8;
+  --color-slate-700: #46248a;
+  --color-slate-800: #2f176e;
+  --color-slate-900: #1a0c59;
+  --color-slate-950: #120740;
+  --color-emerald-50: #f3ecfb;
+  --color-emerald-100: #e5d7f5;
+  --color-emerald-200: #ccb4e0;
+  --color-emerald-400: #9f7ed4;
+  --color-emerald-500: #7d52cc;
+  --color-emerald-600: #4e22a8;
+  --color-emerald-700: #391685;
+}
+
 @layer base {
   html {
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans Thai",
@@ -66,6 +89,11 @@ html.matcha {
   html.matcha body {
     background-color: #f1ebe1;
     color: #1f3023;
+  }
+
+  html.lavender body {
+    background-color: #f6f2fb;
+    color: #1a0c59;
   }
 }
 

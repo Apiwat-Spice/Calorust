@@ -6,8 +6,10 @@ import {
   ChevronRight,
   Coffee,
   Cookie,
+  Flower2,
   Leaf,
   Loader2,
+  Maximize2,
   Minus,
   Moon,
   Plus,
@@ -38,6 +40,7 @@ import {
 } from "../utils/date";
 import { groupFoodLogs, type FoodLogGroup } from "../utils/foodGroups";
 import { CalorieRing } from "./CalorieRing";
+import { DailySummaryShareModal } from "./DailySummaryShareModal";
 import { FoodThumbnail } from "./FoodThumbnail";
 import { MacroBars } from "./MacroBars";
 
@@ -67,7 +70,8 @@ const MEAL_ICON: Record<MealType, typeof Coffee> = {
 const NEXT_THEME_KEY: Record<ResolvedTheme, ResolvedTheme> = {
   light: "latte",
   latte: "matcha",
-  matcha: "dark",
+  matcha: "lavender",
+  lavender: "dark",
   dark: "light",
 };
 
@@ -93,6 +97,7 @@ export function TodayView({
     {},
   );
   const [mutatingGroupKey, setMutatingGroupKey] = useState<string | null>(null);
+  const [summaryModalOpen, setSummaryModalOpen] = useState(false);
   const [collapsedMeals, setCollapsedMeals] = useState<
     Record<MealType, boolean>
   >({
@@ -252,6 +257,9 @@ export function TodayView({
               {resolvedTheme === "matcha" && (
                 <Leaf className="w-4 h-4 text-emerald-600" />
               )}
+              {resolvedTheme === "lavender" && (
+                <Flower2 className="w-4 h-4 text-emerald-600" />
+              )}
               {resolvedTheme === "dark" && <Moon className="w-4 h-4" />}
             </button>
           </div>
@@ -261,7 +269,7 @@ export function TodayView({
         <div className="mt-3 flex items-center gap-1">
           <button
             type="button"
-            onClick={() => onSelectDate(addDays(selectedDate, -7))}
+            onClick={() => onSelectDate(addDays(selectedDate, -1))}
             aria-label={t.todayView.prevWeek}
             className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-800/80 transition-colors"
           >
@@ -316,7 +324,7 @@ export function TodayView({
 
           <button
             type="button"
-            onClick={() => onSelectDate(addDays(selectedDate, 7))}
+            onClick={() => onSelectDate(addDays(selectedDate, 1))}
             aria-label={t.todayView.nextWeek}
             className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-800/80 transition-colors"
           >
@@ -333,7 +341,18 @@ export function TodayView({
         )}
 
         {/* Summary Card: Ring + Macros */}
-        <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 shadow-xs">
+        <section className="relative rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 shadow-xs">
+          {summary && dayDetail && (
+            <button
+              type="button"
+              onClick={() => setSummaryModalOpen(true)}
+              aria-label={t.todayView.openFullSummary}
+              title={t.todayView.openFullSummary}
+              className="absolute top-3.5 right-3.5 z-10 w-8 h-8 rounded-xl flex items-center justify-center bg-slate-100/90 dark:bg-slate-800/90 hover:bg-slate-200 dark:hover:bg-slate-700 active:scale-95 text-slate-600 dark:text-slate-300 transition-all"
+            >
+              <Maximize2 className="w-4 h-4" />
+            </button>
+          )}
           {loading && !summary ? (
             <div className="h-64 flex items-center justify-center text-sm text-slate-400">
               {t.common.loading}
@@ -679,6 +698,16 @@ export function TodayView({
           </section>
         )}
       </main>
+
+      {summaryModalOpen && dayDetail && (
+        <DailySummaryShareModal
+          selectedDate={selectedDate}
+          dayDetail={dayDetail}
+          resolvedTheme={resolvedTheme}
+          mealColors={mealColors}
+          onClose={() => setSummaryModalOpen(false)}
+        />
+      )}
     </div>
   );
 }

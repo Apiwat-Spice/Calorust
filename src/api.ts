@@ -5,6 +5,9 @@ import type {
   DailyGoal,
   DayDetail,
   DaySummary,
+  ExportCaloriesRange,
+  ExportCsvKind,
+  ExportCsvResult,
   FoodLog,
   FoodPreset,
   GeminiAnalysisResult,
@@ -21,6 +24,9 @@ import type {
 
 interface CaloriRustNativeBridge {
   openExternalUrl?: (url: string) => void;
+  requestNotificationPermission?: () => void;
+  sendNotificationNow?: (title: string, body: string) => void;
+  scheduleNotifications?: (payloadJson: string) => void;
 }
 
 declare global {
@@ -120,6 +126,10 @@ export function saveSettings(params: {
   theme: string | null;
   language?: string | null;
   mealColors?: MealColors | null;
+  aiProvider?: string | null;
+  otherApiKey?: string | null;
+  otherModel?: string | null;
+  otherBaseUrl?: string | null;
 }): Promise<AppSettings> {
   return invoke<AppSettings>("save_settings", {
     geminiApiKey: params.geminiApiKey,
@@ -127,6 +137,10 @@ export function saveSettings(params: {
     theme: params.theme,
     language: params.language ?? null,
     mealColors: params.mealColors ?? null,
+    aiProvider: params.aiProvider ?? null,
+    otherApiKey: params.otherApiKey ?? null,
+    otherModel: params.otherModel ?? null,
+    otherBaseUrl: params.otherBaseUrl ?? null,
   });
 }
 
@@ -141,6 +155,13 @@ export async function openExternalUrl(url: string): Promise<void> {
   await invoke<void>("open_external_url", { url });
 }
 
+export function sendOsNotificationCommand(
+  title: string,
+  body: string,
+): Promise<void> {
+  return invoke<void>("send_os_notification", { title, body });
+}
+
 export function checkAppUpdate(
   githubTokenOverride: string | null = null,
 ): Promise<AppUpdateInfo> {
@@ -152,10 +173,14 @@ export function checkAppUpdate(
 export function testGeminiConnection(
   apiKeyOverride: string | null,
   modelOverride: string | null = null,
+  providerOverride: string | null = null,
+  baseUrlOverride: string | null = null,
 ): Promise<string> {
   return invoke<string>("test_gemini_connection", {
     apiKeyOverride,
     modelOverride,
+    providerOverride,
+    baseUrlOverride,
   });
 }
 
@@ -206,6 +231,24 @@ export function quickLogPreset(
   mealType: MealType,
 ): Promise<FoodLog> {
   return invoke<FoodLog>("quick_log_preset", { presetId, date, mealType });
+}
+
+export type ClearDataScope =
+  | "presets"
+  | "foodLogs"
+  | "apiKeys"
+  | "dailyGoal"
+  | "all";
+
+export function clearAppData(scope: ClearDataScope): Promise<AppSettings> {
+  return invoke<AppSettings>("clear_app_data", { scope });
+}
+
+export function exportCsvData(
+  kind: ExportCsvKind,
+  range: ExportCaloriesRange | null = null,
+): Promise<ExportCsvResult> {
+  return invoke<ExportCsvResult>("export_csv_data", { kind, range });
 }
 
 export function formatError(

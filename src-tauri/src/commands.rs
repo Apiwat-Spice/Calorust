@@ -1,13 +1,15 @@
 use crate::db::{
-    Database, DEFAULT_GEMINI_MODEL, DEFAULT_LANGUAGE, DEFAULT_THEME, KV_GEMINI_API_KEY,
-    KV_GEMINI_MODEL, KV_GITHUB_TOKEN, KV_LANGUAGE, KV_MEAL_COLORS_JSON, KV_THEME,
+    Database, DEFAULT_AI_PROVIDER, DEFAULT_GEMINI_MODEL, DEFAULT_LANGUAGE, DEFAULT_THEME,
+    KV_AI_PROVIDER, KV_GEMINI_API_KEY, KV_GEMINI_MODEL, KV_GITHUB_TOKEN, KV_GOAL_JSON, KV_LANGUAGE,
+    KV_MEAL_COLORS_JSON, KV_OTHER_AI_API_KEY, KV_OTHER_AI_BASE_URL, KV_OTHER_AI_MODEL, KV_THEME,
 };
 use crate::gemini;
 use crate::images;
 use crate::models::{
-    AppError, AppSettings, AppUpdateInfo, DailyGoal, DayDetail, DaySummary, FoodLog, FoodPreset,
-    GeminiAnalysisResult, GeminiQuotaInfo, MealColors, MealType, PresetCategory, SaveFoodLogInput,
-    SaveFoodPresetInput, SavePresetCategoryInput, TdeeInput, TdeeResult,
+    AppError, AppSettings, AppUpdateInfo, DailyGoal, DayDetail, DaySummary, ExportCsvResult,
+    FoodLog, FoodPreset, GeminiAnalysisResult, GeminiQuotaInfo, MealColors, MealType,
+    PresetCategory, SaveFoodLogInput, SaveFoodPresetInput, SavePresetCategoryInput, TdeeInput,
+    TdeeResult,
 };
 use crate::nutrition;
 use reqwest::{Client, StatusCode};
@@ -87,6 +89,65 @@ fn resolve_model(db: &Database) -> Result<String, AppError> {
         }
         None => Ok(DEFAULT_GEMINI_MODEL.to_string()),
     }
+}
+
+fn resolve_ai_provider(db: &Database) -> Result<String, AppError> {
+    Ok(db
+        .get_setting_raw(KV_AI_PROVIDER)?
+        .map(|p| p.trim().to_ascii_lowercase())
+        .filter(|p| {
+            matches!(
+                p.as_str(),
+                "gemini" | "openai" | "openrouter" | "anthropic" | "groq" | "custom"
+            )
+        })
+        .unwrap_or_else(|| DEFAULT_AI_PROVIDER.to_string()))
+}
+
+fn resolve_other_api_key(db: &Database) -> Result<Option<String>, AppError> {
+    Ok(db
+        .get_setting_raw(KV_OTHER_AI_API_KEY)?
+        .map(|k| k.trim().to_string())
+        .filter(|k| !k.is_empty()))
+}
+
+fn resolve_other_model(db: &Database) -> Result<String, AppError> {
+    Ok(db
+        .get_setting_raw(KV_OTHER_AI_MODEL)?
+        .map(|m| m.trim().to_string())
+        .unwrap_or_default())
+}
+
+fn resolve_other_base_url(db: &Database) -> Result<String, AppError> {
+    Ok(db
+        .get_setting_raw(KV_OTHER_AI_BASE_URL)?
+        .map(|u| u.trim().to_string())
+        .unwrap_or_default())
+}
+
+fn resolve_active_ai_config(
+    db: &Database,
+) -> Result<(String, String, String, Option<String>), AppError> {
+    let provider = resolve_ai_provider(db)?;
+    if provider == "gemini" {
+        let (api_key, _) = resolve_api_key(db)?;
+        let api_key = api_key.ok_or(AppError::MissingApiKey)?;
+        let model = resolve_model(db)?;
+        return Ok((provider, api_key, model, None));
+    }
+
+    let other_key = resolve_other_api_key(db)?.unwrap_or_default();
+    if provider != "custom" && other_key.is_empty() {
+        return Err(AppError::MissingApiKey);
+    }
+    let model = resolve_other_model(db)?;
+    let base_url = resolve_other_base_url(db)?;
+    let base_url_opt = if base_url.is_empty() {
+        None
+    } else {
+        Some(base_url)
+    };
+    Ok((provider, other_key, model, base_url_opt))
 }
 
 fn resolve_language(db: &Database) -> Result<String, AppError> {
@@ -233,17 +294,39 @@ fn delete_image_if_unreferenced(db: &Database, images_dir: &Path, image_path: &s
 
 fn build_app_settings(db: &Database) -> Result<AppSettings, AppError> {
     let (key, source) = resolve_api_key(db)?;
-    let (has_api_key, masked) = match key {
+    let (has_gemini_key, masked) = match key {
         Some(k) => (true, mask_api_key(&k)),
         None => (false, String::new()),
     };
     let gemini_model = resolve_model(db)?;
+    let ai_provider = resolve_ai_provider(db)?;
+    let other_key = resolve_other_api_key(db)?;
+    let (has_other_api_key, other_api_key_masked) = match other_key {
+        Some(k) => (true, mask_api_key(&k)),
+        None => (false, String::new()),
+    };
+    let other_model = resolve_other_model(db)?;
+    let other_base_url = resolve_other_base_url(db)?;
+    let has_api_key = if ai_provider == "gemini" {
+        has_gemini_key
+    } else {
+        has_other_api_key || (ai_provider == "custom" && !other_base_url.is_empty())
+    };
     let theme = db
         .get_setting_raw(KV_THEME)?
-        .filter(|t| matches!(t.as_str(), "light" | "dark" | "latte" | "matcha" | "system"))
+        .filter(|t| {
+            matches!(
+                t.as_str(),
+                "light" | "dark" | "latte" | "matcha" | "lavender" | "system"
+            )
+        })
         .unwrap_or_else(|| DEFAULT_THEME.to_string());
     let language = resolve_language(db)?;
     let meal_colors = resolve_meal_colors(db)?;
+    let has_daily_goal = db
+        .get_setting_raw(KV_GOAL_JSON)?
+        .map(|s| !s.trim().is_empty())
+        .unwrap_or(false);
     let has_github_token = db
         .get_setting_raw(KV_GITHUB_TOKEN)?
         .map(|s| !s.trim().is_empty())
@@ -254,9 +337,15 @@ fn build_app_settings(db: &Database) -> Result<AppSettings, AppError> {
         has_api_key,
         api_key_source: source,
         gemini_model,
+        ai_provider,
+        other_api_key_masked,
+        has_other_api_key,
+        other_model,
+        other_base_url,
         theme,
         language,
         meal_colors,
+        has_daily_goal,
         app_version: env!("CARGO_PKG_VERSION").to_string(),
         has_github_token,
     })
@@ -376,13 +465,18 @@ pub async fn analyze_food_photo(
     image_base64: String,
     note: Option<String>,
 ) -> Result<GeminiAnalysisResult, AppError> {
-    let (api_key, _) = resolve_api_key(&state.db)?;
-    let api_key = api_key.ok_or(AppError::MissingApiKey)?;
-    let model = resolve_model(&state.db)?;
+    let (provider, api_key, model, base_url) = resolve_active_ai_config(&state.db)?;
     let language = resolve_language(&state.db)?;
-    let (result, usage) =
-        gemini::analyze_food_photo(&api_key, &model, &image_base64, note.as_deref(), &language)
-            .await?;
+    let (result, usage) = gemini::analyze_food_photo_with_provider(
+        &provider,
+        &api_key,
+        &model,
+        base_url.as_deref(),
+        &image_base64,
+        note.as_deref(),
+        &language,
+    )
+    .await?;
     record_gemini_usage(&state.db, &model, usage);
     Ok(result)
 }
@@ -393,13 +487,18 @@ pub async fn estimate_food_text(
     food_name: String,
     note: Option<String>,
 ) -> Result<GeminiAnalysisResult, AppError> {
-    let (api_key, _) = resolve_api_key(&state.db)?;
-    let api_key = api_key.ok_or(AppError::MissingApiKey)?;
-    let model = resolve_model(&state.db)?;
+    let (provider, api_key, model, base_url) = resolve_active_ai_config(&state.db)?;
     let language = resolve_language(&state.db)?;
-    let (result, usage) =
-        gemini::estimate_food_text(&api_key, &model, &food_name, note.as_deref(), &language)
-            .await?;
+    let (result, usage) = gemini::estimate_food_text_with_provider(
+        &provider,
+        &api_key,
+        &model,
+        base_url.as_deref(),
+        &food_name,
+        note.as_deref(),
+        &language,
+    )
+    .await?;
     record_gemini_usage(&state.db, &model, usage);
     Ok(result)
 }
@@ -539,6 +638,10 @@ fn apply_settings(
     theme: Option<String>,
     language: Option<String>,
     meal_colors: Option<MealColors>,
+    ai_provider: Option<String>,
+    other_api_key: Option<String>,
+    other_model: Option<String>,
+    other_base_url: Option<String>,
 ) -> Result<AppSettings, AppError> {
     if let Some(key) = gemini_api_key {
         let trimmed = key.trim();
@@ -556,11 +659,54 @@ fn apply_settings(
         }
     }
 
+    if let Some(provider_val) = ai_provider {
+        let normalized = provider_val.trim().to_ascii_lowercase();
+        if !matches!(
+            normalized.as_str(),
+            "gemini" | "openai" | "openrouter" | "anthropic" | "groq" | "custom"
+        ) {
+            return Err(AppError::Validation(format!(
+                "AI provider ไม่ถูกต้อง: {provider_val}"
+            )));
+        }
+        db.set_setting_raw(KV_AI_PROVIDER, &normalized)?;
+    }
+
+    if let Some(key) = other_api_key {
+        let trimmed = key.trim();
+        if trimmed.is_empty() {
+            db.delete_setting_raw(KV_OTHER_AI_API_KEY)?;
+        } else {
+            db.set_setting_raw(KV_OTHER_AI_API_KEY, trimmed)?;
+        }
+    }
+
+    if let Some(model) = other_model {
+        let trimmed = model.trim();
+        if trimmed.is_empty() {
+            db.delete_setting_raw(KV_OTHER_AI_MODEL)?;
+        } else {
+            db.set_setting_raw(KV_OTHER_AI_MODEL, trimmed)?;
+        }
+    }
+
+    if let Some(base_url) = other_base_url {
+        let trimmed = base_url.trim();
+        if trimmed.is_empty() {
+            db.delete_setting_raw(KV_OTHER_AI_BASE_URL)?;
+        } else {
+            db.set_setting_raw(KV_OTHER_AI_BASE_URL, trimmed)?;
+        }
+    }
+
     if let Some(theme_val) = theme {
         let normalized = theme_val.trim().to_ascii_lowercase();
-        if !matches!(normalized.as_str(), "light" | "dark" | "latte" | "matcha" | "system") {
+        if !matches!(
+            normalized.as_str(),
+            "light" | "dark" | "latte" | "matcha" | "lavender" | "system"
+        ) {
             return Err(AppError::Validation(format!(
-                "ธีมไม่ถูกต้อง: {theme_val} (รองรับ light, dark, latte, matcha, system)"
+                "ธีมไม่ถูกต้อง: {theme_val} (รองรับ light, dark, latte, matcha, lavender, system)"
             )));
         }
         db.set_setting_raw(KV_THEME, &normalized)?;
@@ -593,6 +739,10 @@ pub fn save_settings(
     theme: Option<String>,
     language: Option<String>,
     meal_colors: Option<MealColors>,
+    ai_provider: Option<String>,
+    other_api_key: Option<String>,
+    other_model: Option<String>,
+    other_base_url: Option<String>,
 ) -> Result<AppSettings, AppError> {
     apply_settings(
         &state.db,
@@ -601,6 +751,10 @@ pub fn save_settings(
         theme,
         language,
         meal_colors,
+        ai_provider,
+        other_api_key,
+        other_model,
+        other_base_url,
     )
 }
 
@@ -609,13 +763,64 @@ pub async fn test_gemini_connection(
     state: State<'_, AppState>,
     api_key_override: Option<String>,
     model_override: Option<String>,
+    provider_override: Option<String>,
+    base_url_override: Option<String>,
 ) -> Result<String, AppError> {
-    let (api_key, model) = resolve_key_and_model(
-        &state.db,
-        api_key_override.as_deref(),
-        model_override.as_deref(),
-    )?;
-    let (message, usage) = gemini::test_connection(&api_key, &model).await?;
+    let provider = match provider_override
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(p) => p.to_ascii_lowercase(),
+        None => resolve_ai_provider(&state.db)?,
+    };
+
+    if provider == "gemini" {
+        let (api_key, model) = resolve_key_and_model(
+            &state.db,
+            api_key_override.as_deref(),
+            model_override.as_deref(),
+        )?;
+        let (message, usage) = gemini::test_connection(&api_key, &model).await?;
+        record_gemini_usage(&state.db, &model, usage);
+        return Ok(message);
+    }
+
+    let api_key = match api_key_override
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(k) => k.to_string(),
+        None => resolve_other_api_key(&state.db)?.unwrap_or_default(),
+    };
+    let model = match model_override
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(m) => m.to_string(),
+        None => resolve_other_model(&state.db)?,
+    };
+    let base_url = match base_url_override
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(u) => Some(u.to_string()),
+        None => {
+            let saved = resolve_other_base_url(&state.db)?;
+            if saved.is_empty() {
+                None
+            } else {
+                Some(saved)
+            }
+        }
+    };
+
+    let (message, usage) =
+        gemini::test_connection_with_provider(&provider, &api_key, &model, base_url.as_deref())
+            .await?;
     record_gemini_usage(&state.db, &model, usage);
     Ok(message)
 }
@@ -707,6 +912,260 @@ fn launch_external_url(_trimmed: &str) -> Result<(), AppError> {
 pub fn open_external_url(url: String) -> Result<(), AppError> {
     let trimmed = validate_external_url(&url)?;
     launch_external_url(trimmed)
+}
+
+#[cfg(target_os = "windows")]
+fn escape_powershell_single_quoted(input: &str) -> String {
+    input.replace('\'', "''")
+}
+
+#[cfg(target_os = "windows")]
+fn show_windows_toast(title: &str, body: &str) -> Result<(), AppError> {
+    use std::os::windows::process::CommandExt;
+
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let safe_title = escape_powershell_single_quoted(title);
+    let safe_body = escape_powershell_single_quoted(body);
+    let script = format!(
+        "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null; \
+         [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null; \
+         $xml = New-Object Windows.Data.Xml.Dom.XmlDocument; \
+         $template = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02); \
+         $nodes = $template.GetElementsByTagName('text'); \
+         $nodes.Item(0).AppendChild($template.CreateTextNode('{safe_title}')) | Out-Null; \
+         $nodes.Item(1).AppendChild($template.CreateTextNode('{safe_body}')) | Out-Null; \
+         $toast = [Windows.UI.Notifications.ToastNotification]::new($template); \
+         [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('Calorust').Show($toast)"
+    );
+
+    std::process::Command::new("powershell")
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-WindowStyle",
+            "Hidden",
+            "-Command",
+            &script,
+        ])
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()
+        .map_err(|e| AppError::Io(format!("ไม่สามารถส่งการแจ้งเตือน Windows ได้: {e}")))?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn send_os_notification(title: String, body: String) -> Result<(), AppError> {
+    let clean_title = title.trim();
+    let clean_body = body.trim();
+    if clean_title.is_empty() && clean_body.is_empty() {
+        return Ok(());
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        return show_windows_toast(clean_title, clean_body);
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (clean_title, clean_body);
+        Ok(())
+    }
+}
+
+#[tauri::command]
+pub fn clear_app_data(state: State<'_, AppState>, scope: String) -> Result<AppSettings, AppError> {
+    match scope.trim() {
+        "presets" => {
+            let paths = state.db.clear_food_presets()?;
+            for path in paths {
+                delete_image_if_unreferenced(&state.db, &state.images_dir, &path);
+            }
+        }
+        "foodLogs" => {
+            let paths = state.db.clear_food_logs()?;
+            for path in paths {
+                delete_image_if_unreferenced(&state.db, &state.images_dir, &path);
+            }
+        }
+        "apiKeys" => {
+            state.db.clear_api_keys()?;
+        }
+        "dailyGoal" => {
+            state.db.clear_daily_goal()?;
+        }
+        "all" => {
+            let paths = state.db.clear_all_data()?;
+            for path in paths {
+                images::delete_food_image(&state.images_dir, &path);
+            }
+        }
+        other => {
+            return Err(AppError::Validation(format!(
+                "ประเภทการลบข้อมูลไม่ถูกต้อง: {other}"
+            )));
+        }
+    }
+
+    build_app_settings(&state.db)
+}
+
+fn csv_escape(value: &str) -> String {
+    if value.contains(',') || value.contains('"') || value.contains('\n') || value.contains('\r') {
+        format!("\"{}\"", value.replace('"', "\"\""))
+    } else {
+        value.to_string()
+    }
+}
+
+fn format_csv_num(value: f64) -> String {
+    if (value - value.round()).abs() < 0.05 {
+        format!("{}", value.round() as i64)
+    } else {
+        format!("{value:.1}")
+    }
+}
+
+fn compute_export_date_range(
+    range: &str,
+    anchor: chrono::NaiveDate,
+) -> Result<(Option<String>, Option<String>, String), AppError> {
+    use chrono::{Datelike, Duration, NaiveDate};
+
+    match range.trim() {
+        "all" => Ok((None, None, "all".to_string())),
+        "year" => {
+            let y = anchor.year();
+            Ok((
+                Some(format!("{y:04}-01-01")),
+                Some(format!("{y:04}-12-31")),
+                format!("year-{y:04}"),
+            ))
+        }
+        "month" => {
+            let y = anchor.year();
+            let m = anchor.month();
+            let next_month = if m == 12 {
+                NaiveDate::from_ymd_opt(y + 1, 1, 1)
+            } else {
+                NaiveDate::from_ymd_opt(y, m + 1, 1)
+            }
+            .ok_or_else(|| AppError::Validation("คำนวณช่วงเดือนไม่สำเร็จ".to_string()))?;
+            let end = next_month - Duration::days(1);
+            Ok((
+                Some(format!("{y:04}-{m:02}-01")),
+                Some(end.format("%Y-%m-%d").to_string()),
+                format!("month-{y:04}-{m:02}"),
+            ))
+        }
+        "week" => {
+            let offset = i64::from(anchor.weekday().num_days_from_monday());
+            let start = anchor - Duration::days(offset);
+            let end = start + Duration::days(6);
+            Ok((
+                Some(start.format("%Y-%m-%d").to_string()),
+                Some(end.format("%Y-%m-%d").to_string()),
+                format!("week-{}", start.format("%Y-%m-%d")),
+            ))
+        }
+        other => Err(AppError::Validation(format!(
+            "ช่วงเวลาสำหรับ Export ไม่ถูกต้อง: {other}"
+        ))),
+    }
+}
+
+#[tauri::command]
+pub fn export_csv_data(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    kind: String,
+    range: Option<String>,
+) -> Result<ExportCsvResult, AppError> {
+    let today = chrono::Local::now().date_naive();
+    let today_stamp = today.format("%Y-%m-%d").to_string();
+
+    let (filename, csv_content, row_count) = match kind.trim() {
+        "calories" => {
+            let range_str = range.as_deref().unwrap_or("all");
+            let (start, end, suffix) = compute_export_date_range(range_str, today)?;
+            let logs = state
+                .db
+                .list_food_logs_for_export(start.as_deref(), end.as_deref())?;
+            let mut out = String::from("\u{FEFF}Date,Meal,Name,Calories (kcal),Carbs (g),Protein (g),Fat (g),Note\r\n");
+            for log in &logs {
+                out.push_str(&format!(
+                    "{},{},{},{},{},{},{},{}\r\n",
+                    csv_escape(&log.date),
+                    csv_escape(log.meal_type.as_str()),
+                    csv_escape(&log.name),
+                    format_csv_num(log.calories),
+                    format_csv_num(log.carbs_g),
+                    format_csv_num(log.protein_g),
+                    format_csv_num(log.fat_g),
+                    csv_escape(&log.note),
+                ));
+            }
+            (
+                format!("calorust-calories-{suffix}-{today_stamp}.csv"),
+                out,
+                logs.len(),
+            )
+        }
+        "presets" => {
+            let presets = state.db.list_food_presets(None, None)?;
+            let categories = state.db.list_preset_categories()?;
+            let cat_map: std::collections::HashMap<i64, String> = categories
+                .into_iter()
+                .map(|c| (c.id, c.name))
+                .collect();
+
+            let mut out = String::from("\u{FEFF}Category,Name,Calories (kcal),Carbs (g),Protein (g),Fat (g),Usage Count,Note\r\n");
+            for preset in &presets {
+                let category_name = preset
+                    .category_id
+                    .and_then(|cid| cat_map.get(&cid))
+                    .map(String::as_str)
+                    .unwrap_or("");
+                out.push_str(&format!(
+                    "{},{},{},{},{},{},{},{}\r\n",
+                    csv_escape(category_name),
+                    csv_escape(&preset.name),
+                    format_csv_num(preset.calories),
+                    format_csv_num(preset.carbs_g),
+                    format_csv_num(preset.protein_g),
+                    format_csv_num(preset.fat_g),
+                    preset.usage_count,
+                    csv_escape(&preset.note),
+                ));
+            }
+            (
+                format!("calorust-presets-{today_stamp}.csv"),
+                out,
+                presets.len(),
+            )
+        }
+        other => {
+            return Err(AppError::Validation(format!(
+                "ประเภทการ Export ไม่ถูกต้อง: {other}"
+            )));
+        }
+    };
+
+    let target_dir = app
+        .path()
+        .download_dir()
+        .or_else(|_| app.path().document_dir())
+        .map_err(|e| AppError::Io(format!("ไม่สามารถเข้าถึงโฟลเดอร์ดาวน์โหลดได้: {e}")))?;
+    std::fs::create_dir_all(&target_dir)?;
+
+    let full_path = target_dir.join(&filename);
+    std::fs::write(&full_path, csv_content.as_bytes())?;
+
+    Ok(ExportCsvResult {
+        filename,
+        saved_path: full_path.to_string_lossy().into_owned(),
+        row_count,
+    })
 }
 
 #[derive(Debug, Deserialize)]
@@ -953,9 +1412,53 @@ mod tests {
         assert_eq!(updated.language, "en");
         assert!(updated.has_github_token);
 
-        let matcha = apply_settings(&db, None, None, Some("matcha".to_string()), None, None)
-            .expect("set matcha");
+        let matcha = apply_settings(
+            &db,
+            None,
+            None,
+            Some("matcha".to_string()),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        )
+        .expect("set matcha");
         assert_eq!(matcha.theme, "matcha");
+
+        let lavender = apply_settings(
+            &db,
+            None,
+            None,
+            Some("lavender".to_string()),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        )
+        .expect("set lavender");
+        assert_eq!(lavender.theme, "lavender");
+
+        let other = apply_settings(
+            &db,
+            None,
+            None,
+            None,
+            None,
+            None,
+            Some("openai".to_string()),
+            Some("sk-test12345678".to_string()),
+            Some("gpt-4o-mini".to_string()),
+            None,
+        )
+        .expect("set other provider");
+        assert_eq!(other.ai_provider, "openai");
+        assert!(other.has_other_api_key);
+        assert!(other.has_api_key);
+        assert_eq!(other.other_model, "gpt-4o-mini");
     }
 
     #[test]
@@ -1029,7 +1532,19 @@ mod tests {
             snack: "#77DD88".to_string(),
         };
 
-        let saved = apply_settings(&db, None, None, None, None, Some(custom)).expect("save custom");
+        let saved = apply_settings(
+            &db,
+            None,
+            None,
+            None,
+            None,
+            Some(custom),
+            None,
+            None,
+            None,
+            None,
+        )
+        .expect("save custom");
         assert_eq!(saved.meal_colors, expected);
 
         let reloaded = build_app_settings(&db).expect("reloaded");
@@ -1040,7 +1555,18 @@ mod tests {
                 breakfast: bad_hex.to_string(),
                 ..expected.clone()
             };
-            let err = apply_settings(&db, None, None, None, None, Some(invalid));
+            let err = apply_settings(
+                &db,
+                None,
+                None,
+                None,
+                None,
+                Some(invalid),
+                None,
+                None,
+                None,
+                None,
+            );
             assert!(
                 matches!(err, Err(AppError::Validation(_))),
                 "expected validation error for {bad_hex}"

@@ -68,6 +68,15 @@ export interface Strings {
     showDetails: string;
     hideDetails: string;
     itemNumber: (index: number) => string;
+    openFullSummary: string;
+    summaryModalTitle: string;
+    summaryMealsTitle: string;
+    summaryEmptyMeals: string;
+    summarySaveImage: string;
+    summarySavedImage: string;
+    summaryShare: string;
+    summaryShared: string;
+    summaryShareFallback: string;
   };
   calendarView: {
     eyebrow: string;
@@ -129,6 +138,11 @@ export interface Strings {
     listView: string;
     gridView: string;
     viewModeAria: string;
+    sortMacroAria: string;
+    sortByMacroTitle: string;
+    sortLowToHigh: string;
+    sortHighToLow: string;
+    sortReset: string;
   };
   cropModal: {
     title: string;
@@ -182,6 +196,8 @@ export interface Strings {
     photoLabel: string;
     removePhoto: string;
     analyzePhotoWithAi: string;
+    analyzeWithNote: string;
+    analyzeTextRequired: string;
     manualEntry: string;
     quickPickTitle: string;
     quickPickEmpty: string;
@@ -239,9 +255,30 @@ export interface Strings {
     quotaServerNotice: string;
     openAiStudioUsage: string;
     openAiStudioKey: string;
+    aiHowToTitle: string;
+    aiHowToLinkPrefix: string;
+    aiHowToSteps: readonly string[];
+    aiHowToNoteLabel: string;
+    aiHowToNoteText: string;
     copyUsageUrl: string;
     copiedUsageUrl: string;
     aiSaved: string;
+    deleteKey: string;
+    aiKeyDeleted: string;
+    useOtherModel: string;
+    otherModelActiveBadge: (provider: string) => string;
+    otherProviderLabel: string;
+    otherKeyLabel: string;
+    otherKeyOptionalHint: string;
+    otherBaseUrlLabel: string;
+    otherModelLabel: string;
+    otherModelPlaceholder: string;
+    otherSaveAndUse: string;
+    otherSaved: (provider: string) => string;
+    otherKeyDeleted: string;
+    switchBackToGemini: string;
+    switchedToGemini: string;
+    openProviderKeyPage: (provider: string) => string;
     dailyGoalTitle: string;
     ratioModeActive: string;
     switchToRatioMode: string;
@@ -297,13 +334,101 @@ export interface Strings {
     githubTokenPlaceholder: string;
     githubTokenHint: string;
     saveAndCheckUpdate: string;
+    clearDataTitle: string;
+    clearDataSubtitle: string;
+    clearDataConfirmTitle: string;
+    clearDataConfirmBtn: string;
+    clearDataDeleting: string;
+    clearDataSuccess: (label: string) => string;
+    clearDataActions: Record<
+      "presets" | "foodLogs" | "apiKeys" | "dailyGoal" | "all",
+      { title: string; desc: string; confirmBody: string }
+    >;
+    notifTitle: string;
+    notifSubtitle: string;
+    notifStatusOn: string;
+    notifStatusOff: string;
+    notifMasterLabel: string;
+    notifMasterDesc: string;
+    notifMetricsLabel: string;
+    notifMode1Title: string;
+    notifMode1Desc: string;
+    notifMorning: string;
+    notifNoon: string;
+    notifEvening: string;
+    notifMode2Title: string;
+    notifMode2Desc: string;
+    notifMode2Time: string;
+    notifMode3Title: string;
+    notifMode3Desc: string;
+    notifInactivityHours: (hours: number) => string;
+    notifTestBtn: string;
+    notifTestSent: string;
+    exportTitle: string;
+    exportSubtitle: string;
+    exportCaloriesTitle: string;
+    exportCaloriesDesc: string;
+    exportRanges: Record<"all" | "year" | "month" | "week", string>;
+    exportCaloriesBtn: string;
+    exportPresetsTitle: string;
+    exportPresetsDesc: string;
+    exportPresetsBtn: string;
+    exporting: string;
+    exportSuccess: (count: number, path: string) => string;
+  };
+  onboarding: {
+    debugBadge: string;
+    skip: string;
+    back: string;
+    next: string;
+    finish: string;
+    stepOf: (current: number, total: number) => string;
+    mapSteps: readonly string[];
+    brewingTitle: string;
+    brewingReady: string;
+    brewingNextLabel: (stepName: string) => string;
+    tapToContinue: string;
+    tipLabel: string;
+    welcomeTitle: string;
+    welcomeSubtitle: string;
+    welcomeTip: string;
+    apiTitle: string;
+    apiSubtitle: string;
+    apiTip: string;
+    apiGeminiTab: string;
+    apiOtherTab: string;
+    apiSavedBadge: string;
+    tdeeTitle: string;
+    tdeeSubtitle: string;
+    tdeeTip: string;
+    tdeeResultNote: (bmr: number, tdee: number) => string;
+    goalTitle: string;
+    goalSubtitle: string;
+    goalTip: string;
+    goalFromTdee: string;
+    goalEditableHint: string;
+    photoTitle: string;
+    photoSubtitle: string;
+    photoTip: string;
+    photoTake: string;
+    photoPick: string;
+    photoAnalyzeAi: string;
+    photoAnalyzing: string;
+    photoNoKeyHint: string;
+    photoSavePreset: string;
+    photoSavedPreset: string;
+    photoNamePlaceholder: string;
+    doneTitle: string;
+    doneSubtitle: string;
+    doneStartBtn: string;
+    tourItems: readonly { title: string; desc: string }[];
   };
   systemCategories: Record<string, string>;
 }
 
 const TH_STRINGS: Strings = {
   common: {
-    appName: "CaloriRust",
+    appName: "Calorust",
     today: "วันนี้",
     save: "บันทึก",
     saving: "กำลังบันทึก...",
@@ -377,6 +502,15 @@ const TH_STRINGS: Strings = {
     showDetails: "ดูรายการย่อย",
     hideDetails: "ซ่อนรายการย่อย",
     itemNumber: (index) => `#${index}`,
+    openFullSummary: "ดูสรุปเต็มหน้าจอ",
+    summaryModalTitle: "สรุปแคลอรี่ประจำวัน",
+    summaryMealsTitle: "อาหารที่ทานวันนี้",
+    summaryEmptyMeals: "ยังไม่มีรายการอาหารในวันนี้",
+    summarySaveImage: "บันทึกภาพ",
+    summarySavedImage: "บันทึกแล้ว",
+    summaryShare: "แชร์",
+    summaryShared: "แชร์แล้ว",
+    summaryShareFallback: "บันทึกภาพและคัดลอกสรุปแล้ว",
   },
   calendarView: {
     eyebrow: "ปฏิทินการกิน",
@@ -440,6 +574,11 @@ const TH_STRINGS: Strings = {
     listView: "รายการ",
     gridView: "กริด",
     viewModeAria: "สลับมุมมองรายการและกริด",
+    sortMacroAria: "กรองและเรียงลำดับตามสารอาหาร",
+    sortByMacroTitle: "เรียงตามสารอาหาร",
+    sortLowToHigh: "น้อยไปมาก",
+    sortHighToLow: "มากไปน้อย",
+    sortReset: "รีเซ็ต",
   },
   cropModal: {
     title: "ครอปรูปอาหาร",
@@ -493,6 +632,8 @@ const TH_STRINGS: Strings = {
     photoLabel: "รูปภาพอาหาร",
     removePhoto: "ลบรูป",
     analyzePhotoWithAi: "ให้ AI อ่านรูป",
+    analyzeWithNote: "ให้ AI วิเคราะห์จากโน้ต",
+    analyzeTextRequired: "กรุณากรอกชื่ออาหารหรือโน้ตก่อนให้ AI วิเคราะห์",
     manualEntry: "กรอกอาหารเอง",
     quickPickTitle: "เลือกจากเมนูประจำ",
     quickPickEmpty: "ยังไม่มีเมนูประจำ",
@@ -529,7 +670,7 @@ const TH_STRINGS: Strings = {
     eyebrow: "การตั้งค่า",
     title: "เป้าหมาย · ภาษา · ธีม · AI",
     geminiKeyTitle: "Gemini API Key",
-    geminiKeySubtitle: "รับคีย์ฟรีได้ที่ aistudio.google.com/apikey",
+    geminiKeySubtitle: "รับคีย์ฟรีได้ที่ aistudio.google.com/api-keys",
     keyConfiguredInApp: "ตั้งค่าแล้วในแอป",
     keyFromEnv: "ใช้จาก .env",
     keyNotSet: "ยังไม่ได้ตั้งค่า",
@@ -559,9 +700,33 @@ const TH_STRINGS: Strings = {
       "Google Gemini API ไม่เปิดเผยโควต้าฟรีคงเหลือผ่าน API Key กรุณาดูโควต้าจริงที่ AI Studio",
     openAiStudioUsage: "ดูโควต้าที่ AI Studio",
     openAiStudioKey: "รับคีย์ที่ Google AI Studio",
+    aiHowToTitle: "วิธีใส่ Gemini API Key",
+    aiHowToLinkPrefix: "กดที่ไอคอนด้านบนหรือเข้าไปที่",
+    aiHowToSteps: [
+      "Dashboard > API keys > Import Project > Create API keys",
+      "คัดลอกคีย์มาวางในช่องข้างบน แล้วกดบันทึก",
+    ],
+    aiHowToNoteLabel: "หมายเหตุ",
+    aiHowToNoteText: "API key จะถูกเก็บแค่ในเครื่องของผู้ใช้เท่านั้น",
     copyUsageUrl: "คัดลอกลิงก์",
     copiedUsageUrl: "คัดลอกแล้ว",
     aiSaved: "บันทึกการตั้งค่า Gemini เรียบร้อยแล้ว",
+    deleteKey: "ลบ API Key",
+    aiKeyDeleted: "ลบ Gemini API Key เรียบร้อยแล้ว",
+    useOtherModel: "ใช้โมเดลอื่น (Use Other Model)",
+    otherModelActiveBadge: (provider) => `กำลังใช้งาน: ${provider}`,
+    otherProviderLabel: "เลือกผู้ให้บริการ AI",
+    otherKeyLabel: "API Key",
+    otherKeyOptionalHint: "ไม่บังคับสำหรับ Local (เช่น Ollama / LM Studio)",
+    otherBaseUrlLabel: "Base URL (OpenAI-compatible)",
+    otherModelLabel: "ชื่อโมเดล (Model ID)",
+    otherModelPlaceholder: "พิมพ์หรือเลือกชื่อโมเดล...",
+    otherSaveAndUse: "บันทึก",
+    otherSaved: (provider) => `บันทึกและเปลี่ยนไปใช้ ${provider} แล้ว`,
+    otherKeyDeleted: "ลบ API Key ของโมเดลอื่นเรียบร้อยแล้ว",
+    switchBackToGemini: "กลับไปใช้ Gemini",
+    switchedToGemini: "เปลี่ยนกลับไปใช้ Gemini แล้ว",
+    openProviderKeyPage: (provider) => `รับคีย์ของ ${provider}`,
     dailyGoalTitle: "เป้าหมายรายวัน",
     ratioModeActive: "โหมดสัดส่วน %",
     switchToRatioMode: "สลับเป็นโหมด %",
@@ -620,6 +785,7 @@ const TH_STRINGS: Strings = {
       light: "สว่าง",
       latte: "ลาเต้",
       matcha: "มัทฉะ",
+      lavender: "ลาเวนเดอร์",
       dark: "มืด",
       system: "ตามระบบ",
     },
@@ -645,6 +811,140 @@ const TH_STRINGS: Strings = {
     githubTokenHint:
       "ใช้ Personal Access Token แบบอ่านอย่างเดียว (Contents: Read) เพื่อให้ตรวจสอบอัปเดตอัตโนมัติได้",
     saveAndCheckUpdate: "บันทึกและตรวจสอบ",
+    clearDataTitle: "ลบข้อมูล",
+    clearDataSubtitle: "ลบข้อมูลเฉพาะส่วนหรือรีเซ็ตแอปกลับไปหน้าต้อนรับ",
+    clearDataConfirmTitle: "ยืนยันการลบข้อมูล",
+    clearDataConfirmBtn: "ยืนยันลบ",
+    clearDataDeleting: "กำลังลบ...",
+    clearDataSuccess: (label) => `ลบข้อมูล "${label}" เรียบร้อยแล้ว`,
+    clearDataActions: {
+      presets: {
+        title: "ลบ Preset อาหาร",
+        desc: "ลบเมนูประจำที่บันทึกไว้ทั้งหมด",
+        confirmBody:
+          "เมนูประจำ (Preset) ทั้งหมดจะถูกลบถาวรและไม่สามารถกู้คืนได้ คุณแน่ใจหรือไม่?",
+      },
+      foodLogs: {
+        title: "ลบประวัติอาหารที่บันทึกแคลแต่ละวัน",
+        desc: "ลบรายการอาหารที่กินทุกวันทั้งหมด",
+        confirmBody:
+          "ประวัติการบันทึกอาหารและแคลอรี่ทุกวันจะถูกลบถาวรและไม่สามารถกู้คืนได้ คุณแน่ใจหรือไม่?",
+      },
+      apiKeys: {
+        title: "ลบ API Key",
+        desc: "ลบ Gemini API Key และคีย์โมเดลอื่นทั้งหมด",
+        confirmBody:
+          "API Key ทั้งหมด (Gemini และโมเดลอื่น) รวมถึงสถิติการใช้ Token จะถูกลบออกจากเครื่อง คุณแน่ใจหรือไม่?",
+      },
+      dailyGoal: {
+        title: "ลบ Daily Goals",
+        desc: "รีเซ็ตเป้าหมายแคลอรี่และมาโครกลับเป็นค่าเริ่มต้น",
+        confirmBody:
+          "เป้าหมายรายวัน (Daily Goals) จะถูกรีเซ็ตกลับเป็นค่าเริ่มต้น (2,000 kcal) คุณแน่ใจหรือไม่?",
+      },
+      all: {
+        title: "ลบข้อมูลทั้งหมดและกลับไปหน้า Welcome",
+        desc: "ล้างประวัติอาหาร, Preset, API Key, เป้าหมาย และการตั้งค่าทั้งหมด",
+        confirmBody:
+          "ข้อมูลทั้งหมดในแอปจะถูกลบถาวร (ประวัติอาหาร, Preset, API Key, เป้าหมาย, ธีม) และกลับไปหน้า Welcome เริ่มต้นใหม่ คุณแน่ใจหรือไม่?",
+      },
+    },
+    notifTitle: "การแจ้งเตือน",
+    notifSubtitle: "แจ้งเตือน OS เมื่อยังขาดแคลอรี่ โปรตีน คาร์บ หรือไขมัน",
+    notifStatusOn: "เปิดอยู่",
+    notifStatusOff: "ปิดอยู่",
+    notifMasterLabel: "เปิด/ปิดการแจ้งเตือนทั้งหมด",
+    notifMasterDesc: "ปิดสวิตช์นี้เพื่อหยุดการแจ้งเตือนทุกรูปแบบ",
+    notifMetricsLabel: "สารอาหารที่ให้แจ้งเตือน",
+    notifMode1Title: "1. เตือนประจำช่วงวัน (เช้า / เที่ยง / เย็น)",
+    notifMode1Desc: "แจ้งเตือนยอดที่ยังขาดตามเวลามื้ออาหาร",
+    notifMorning: "ตอนเช้า",
+    notifNoon: "ตอนเที่ยง",
+    notifEvening: "ตอนเย็น",
+    notifMode2Title: "2. เตือนสรุปก่อนปิดวัน (เฉพาะวันที่ยังขาด)",
+    notifMode2Desc: "เด้งเตือนเฉพาะเมื่อยังกินไม่ถึงเป้าที่เลือกไว้",
+    notifMode2Time: "เวลาแจ้งเตือน",
+    notifMode3Title: "3. เตือนเมื่อไม่เข้าแอปนาน",
+    notifMode3Desc: "ชวนกลับมาบันทึกอาหารเมื่อไม่ได้เปิดแอปเกินกำหนด",
+    notifInactivityHours: (hours) =>
+      hours >= 24 ? `${Math.round(hours / 24)} วัน` : `${hours} ชม.`,
+    notifTestBtn: "ทดสอบส่งแจ้งเตือน OS",
+    notifTestSent: "ส่งการแจ้งเตือนทดสอบแล้ว",
+    exportTitle: "Export ข้อมูล (CSV)",
+    exportSubtitle: "ส่งออกประวัติแคลอรี่หรือเมนูประจำเป็นไฟล์ CSV",
+    exportCaloriesTitle: "Export แคลอรี่และประวัติอาหาร",
+    exportCaloriesDesc: "เลือกช่วงเวลาที่ต้องการส่งออก (เปิดใน Excel ได้ทันที)",
+    exportRanges: {
+      all: "ทั้งหมด",
+      year: "ปีนี้",
+      month: "เดือนนี้",
+      week: "สัปดาห์นี้",
+    },
+    exportCaloriesBtn: "Export แคลอรี่ (.csv)",
+    exportPresetsTitle: "Export เมนูประจำ (Preset)",
+    exportPresetsDesc: "ส่งออกรายการอาหารทั้งหมดที่อยู่ในเมนูประจำ",
+    exportPresetsBtn: "Export Preset ทั้งหมด (.csv)",
+    exporting: "กำลังส่งออก...",
+    exportSuccess: (count, path) =>
+      `ส่งออกสำเร็จ ${count.toLocaleString()} รายการ · บันทึกที่ ${path}`,
+  },
+  onboarding: {
+    debugBadge: "โหมด Debug",
+    skip: "ข้าม",
+    back: "ย้อนกลับ",
+    next: "ถัดไป",
+    finish: "เริ่มใช้งาน Calorust",
+    stepOf: (current, total) => `ขั้นตอนที่ ${current}/${total}`,
+    mapSteps: [
+      "ภาษา & ธีม",
+      "ตั้งค่า AI",
+      "คำนวณ TDEE",
+      "เป้าหมาย",
+      "ลองถ่ายรูป",
+    ],
+    brewingTitle: "กำลังเติมกาแฟ...",
+    brewingReady: "กาแฟเต็มแก้วแล้ว พร้อมลุย!",
+    brewingNextLabel: (stepName) => `ต่อไป: ${stepName}`,
+    tapToContinue: "แตะเพื่อไปต่อทันที",
+    tipLabel: "คำแนะนำการใช้งาน",
+    welcomeTitle: "ยินดีต้อนรับสู่ Calorust",
+    welcomeSubtitle: "ตั้งค่าเริ่มต้นในไม่กี่ขั้นตอน เพื่อเริ่มติดตามแคลอรี่และสารอาหารแบบง่ายๆ",
+    welcomeTip: "เปลี่ยนธีมด่วนได้ตลอดเวลาจากปุ่มมุมขวาบนในหน้า วันนี้ (Today)",
+    apiTitle: "เชื่อมต่อ AI ช่วยวิเคราะห์อาหาร",
+    apiSubtitle: "ใส่ API Key เพื่อให้ AI อ่านรูปอาหารหรือโน้ตแล้วคำนวณแคลอรี่ให้อัตโนมัติ (ข้ามไปตั้งค่าทีหลังได้)",
+    apiTip: "API Key จะถูกเก็บไว้ในเครื่องของคุณเท่านั้น และยังใช้โหมดวิเคราะห์จากโน้ตโดยไม่ต้องมีรูปได้ด้วย",
+    apiGeminiTab: "Gemini (ฟรี)",
+    apiOtherTab: "โมเดลอื่น",
+    apiSavedBadge: "ตั้งค่าคีย์แล้ว",
+    tdeeTitle: "คำนวณพลังงานต่อวัน (TDEE)",
+    tdeeSubtitle: "กรอกข้อมูลร่างกายเพื่อให้แอปแนะนำเป้าหมายแคลอรี่และมาโครที่เหมาะสม",
+    tdeeTip: "TDEE คือพลังงานที่ร่างกายใช้จริงต่อวัน ใช้เป็นฐานคำนวณเป้าลดไขมัน คงน้ำหนัก หรือเพิ่มกล้ามเนื้อ",
+    tdeeResultNote: (bmr, tdee) => `BMR ${Math.round(bmr).toLocaleString()} · TDEE ${Math.round(tdee).toLocaleString()} kcal/วัน`,
+    goalTitle: "สรุปเป้าหมายรายวัน",
+    goalSubtitle: "ตรวจสอบและปรับแก้แคลอรี่ คาร์บ โปรตีน และไขมันได้ตามต้องการ",
+    goalTip: "หน้า ปฏิทิน จะแสดงสีเขียวเมื่อกินถึงช่วงเป้าหมาย และแตะปุ่มขยายบนการ์ดหน้าวันนี้เพื่อบันทึกหรือแชร์สรุปได้",
+    goalFromTdee: "คำนวณจาก TDEE แล้ว",
+    goalEditableHint: "แตะตัวเลขเพื่อแก้ไขได้ทันที",
+    photoTitle: "ลองถ่ายรูป & เพิ่มเมนูประจำ",
+    photoSubtitle: "ลองถ่ายหรือเลือกรูปอาหาร แล้วบันทึกเก็บไว้ในเมนูประจำ (Preset) เพื่อกดเพิ่มครั้งหน้าใน 1 แตะ",
+    photoTip: "ในหน้า เมนูประจำ (Preset) สามารถกรองเรียงตาม Carb / Protein / Fat และแตะรูปในโหมด Grid เพื่อแก้ไขได้ทันที",
+    photoTake: "ถ่ายรูป",
+    photoPick: "เลือกรูป",
+    photoAnalyzeAi: "ให้ AI อ่านรูป",
+    photoAnalyzing: "AI กำลังวิเคราะห์...",
+    photoNoKeyHint: "ยังไม่ได้ใส่ API Key — สามารถกรอกชื่อและแคลอรี่เองเพื่อบันทึกเป็นเมนูประจำได้",
+    photoSavePreset: "เพิ่มลงเมนูประจำ (Preset)",
+    photoSavedPreset: "บันทึกเข้าเมนูประจำแล้ว!",
+    photoNamePlaceholder: "เช่น กาแฟดำเย็น, ข้าวกะเพราไก่",
+    doneTitle: "พร้อมใช้งานแล้ว!",
+    doneSubtitle: "ตั้งค่าครบเรียบร้อย เริ่มบันทึกมื้ออาหารแรกของคุณได้เลย",
+    doneStartBtn: "เริ่มใช้งาน Calorust",
+    tourItems: [
+      { title: "วันนี้ (Today)", desc: "ดูแคลอรี่คงเหลือ แถบมาโคร และกดขยายเพื่อบันทึก/แชร์รูปสรุปประจำวัน" },
+      { title: "กล้อง (Camera)", desc: "ถ่ายรูปหรือแนบโน้ตให้ AI ช่วยคำนวณสารอาหารให้อัตโนมัติ" },
+      { title: "เมนูประจำ (Presets)", desc: "กด + เพื่อบันทึกอาหารที่กินบ่อยใน 1 แตะ พร้อมกรองตามสารอาหาร" },
+      { title: "ปฏิทิน (Calendar)", desc: "ติดตามความสม่ำเสมอรายเดือนด้วยสีสถานะเป้าหมาย" },
+    ],
   },
   systemCategories: {
     main: "อาหาร",
@@ -657,7 +957,7 @@ const TH_STRINGS: Strings = {
 
 const EN_STRINGS: Strings = {
   common: {
-    appName: "CaloriRust",
+    appName: "Calorust",
     today: "Today",
     save: "Save",
     saving: "Saving...",
@@ -731,6 +1031,15 @@ const EN_STRINGS: Strings = {
     showDetails: "Show items",
     hideDetails: "Hide items",
     itemNumber: (index) => `#${index}`,
+    openFullSummary: "Full summary view",
+    summaryModalTitle: "Daily Calorie Summary",
+    summaryMealsTitle: "Meals Eaten Today",
+    summaryEmptyMeals: "No meals logged for this day",
+    summarySaveImage: "Save Image",
+    summarySavedImage: "Saved",
+    summaryShare: "Share",
+    summaryShared: "Shared",
+    summaryShareFallback: "Saved image & copied summary",
   },
   calendarView: {
     eyebrow: "Food Calendar",
@@ -794,6 +1103,11 @@ const EN_STRINGS: Strings = {
     listView: "List",
     gridView: "Grid",
     viewModeAria: "Switch between list and grid view",
+    sortMacroAria: "Filter and sort by macro",
+    sortByMacroTitle: "Sort by Macro",
+    sortLowToHigh: "Low to High",
+    sortHighToLow: "High to Low",
+    sortReset: "Reset",
   },
   cropModal: {
     title: "Crop Food Photo",
@@ -848,6 +1162,8 @@ const EN_STRINGS: Strings = {
     photoLabel: "Food Photo",
     removePhoto: "Remove Photo",
     analyzePhotoWithAi: "Analyze Photo with AI",
+    analyzeWithNote: "Analyze with Note",
+    analyzeTextRequired: "Please enter a food name or note to analyze with AI",
     manualEntry: "Enter Manually",
     quickPickTitle: "Quick Pick from Presets",
     quickPickEmpty: "No presets saved yet",
@@ -884,7 +1200,7 @@ const EN_STRINGS: Strings = {
     eyebrow: "Settings",
     title: "Goals · Language · Theme · AI",
     geminiKeyTitle: "Gemini API Key",
-    geminiKeySubtitle: "Get a free key at aistudio.google.com/apikey",
+    geminiKeySubtitle: "Get a free key at aistudio.google.com/api-keys",
     keyConfiguredInApp: "Saved in app",
     keyFromEnv: "From .env",
     keyNotSet: "Not set",
@@ -914,9 +1230,33 @@ const EN_STRINGS: Strings = {
       "Google Gemini API does not expose server-side remaining free-tier quota via API key. View live quota in AI Studio.",
     openAiStudioUsage: "Open AI Studio Usage",
     openAiStudioKey: "Get API key in Google AI Studio",
+    aiHowToTitle: "How to add Gemini API Key",
+    aiHowToLinkPrefix: "Tap the icon above or go to",
+    aiHowToSteps: [
+      "Dashboard > API keys > Import Project > Create API keys",
+      "Paste the key into the box above and tap Save",
+    ],
+    aiHowToNoteLabel: "Note",
+    aiHowToNoteText: "Your API key is stored locally on your device only.",
     copyUsageUrl: "Copy Link",
     copiedUsageUrl: "Copied",
     aiSaved: "Gemini settings saved",
+    deleteKey: "Delete API Key",
+    aiKeyDeleted: "Gemini API key removed",
+    useOtherModel: "Use Other Model",
+    otherModelActiveBadge: (provider) => `Active: ${provider}`,
+    otherProviderLabel: "Choose AI Provider",
+    otherKeyLabel: "API Key",
+    otherKeyOptionalHint: "Optional for local endpoints (e.g. Ollama / LM Studio)",
+    otherBaseUrlLabel: "Base URL (OpenAI-compatible)",
+    otherModelLabel: "Model ID",
+    otherModelPlaceholder: "Type or pick a model ID...",
+    otherSaveAndUse: "Save",
+    otherSaved: (provider) => `Saved & switched to ${provider}`,
+    otherKeyDeleted: "Other model API key removed",
+    switchBackToGemini: "Switch back to Gemini",
+    switchedToGemini: "Switched back to Gemini",
+    openProviderKeyPage: (provider) => `Get ${provider} API key`,
     dailyGoalTitle: "Daily Goal",
     ratioModeActive: "Ratio % Mode",
     switchToRatioMode: "Switch to % Mode",
@@ -975,6 +1315,7 @@ const EN_STRINGS: Strings = {
       light: "Light",
       latte: "Latte",
       matcha: "Matcha",
+      lavender: "Lavender",
       dark: "Dark",
       system: "System",
     },
@@ -1000,6 +1341,142 @@ const EN_STRINGS: Strings = {
     githubTokenHint:
       "Use a read-only Personal Access Token (Contents: Read) to enable automatic update checks.",
     saveAndCheckUpdate: "Save & Check",
+    clearDataTitle: "Clear Data",
+    clearDataSubtitle: "Delete specific data or reset the app back to Welcome",
+    clearDataConfirmTitle: "Confirm Deletion",
+    clearDataConfirmBtn: "Delete",
+    clearDataDeleting: "Deleting...",
+    clearDataSuccess: (label) => `Cleared "${label}" successfully`,
+    clearDataActions: {
+      presets: {
+        title: "Delete Food Presets",
+        desc: "Remove all saved food presets",
+        confirmBody:
+          "All saved food presets will be permanently deleted and cannot be recovered. Continue?",
+      },
+      foodLogs: {
+        title: "Delete Daily Food History",
+        desc: "Remove all logged meals and daily calorie history",
+        confirmBody:
+          "All daily food logs and calorie history will be permanently deleted and cannot be recovered. Continue?",
+      },
+      apiKeys: {
+        title: "Delete API Keys",
+        desc: "Remove Gemini and other AI model API keys",
+        confirmBody:
+          "All saved API keys (Gemini and other providers) and token usage logs will be removed from this device. Continue?",
+      },
+      dailyGoal: {
+        title: "Reset Daily Goals",
+        desc: "Reset daily calorie and macro targets to defaults",
+        confirmBody:
+          "Your daily calorie and macro goals will be reset back to default values (2,000 kcal). Continue?",
+      },
+      all: {
+        title: "Delete All Data & Return to Welcome",
+        desc: "Wipe food history, presets, API keys, goals, and all settings",
+        confirmBody:
+          "All app data will be permanently deleted (food logs, presets, API keys, goals, theme) and the app will restart at the Welcome screen. Continue?",
+      },
+    },
+    notifTitle: "Notifications",
+    notifSubtitle: "OS reminders for missing Calories, Protein, Carbs & Fat",
+    notifStatusOn: "On",
+    notifStatusOff: "Off",
+    notifMasterLabel: "Enable All Notifications",
+    notifMasterDesc: "Turn off to mute all reminder types at once",
+    notifMetricsLabel: "Nutrients to Remind",
+    notifMode1Title: "1. Daily Meal Reminders (Morning / Noon / Evening)",
+    notifMode1Desc: "Notify remaining targets at your chosen meal times",
+    notifMorning: "Morning",
+    notifNoon: "Noon",
+    notifEvening: "Evening",
+    notifMode2Title: "2. End-of-Day Deficit Alert",
+    notifMode2Desc: "Only alerts when selected nutrients are still below target",
+    notifMode2Time: "Alert time",
+    notifMode3Title: "3. Inactivity Reminder",
+    notifMode3Desc: "Nudge you to log meals when away from the app",
+    notifInactivityHours: (hours) =>
+      hours >= 24
+        ? `${Math.round(hours / 24)} ${hours >= 48 ? "days" : "day"}`
+        : `${hours} hrs`,
+    notifTestBtn: "Send Test OS Notification",
+    notifTestSent: "Test notification sent",
+    exportTitle: "Export Data (CSV)",
+    exportSubtitle: "Export calorie history or food presets as CSV files",
+    exportCaloriesTitle: "Export Calorie & Food History",
+    exportCaloriesDesc: "Choose a time range to export (UTF-8 Excel compatible)",
+    exportRanges: {
+      all: "All",
+      year: "Year",
+      month: "Month",
+      week: "Week",
+    },
+    exportCaloriesBtn: "Export Calories (.csv)",
+    exportPresetsTitle: "Export Food Presets",
+    exportPresetsDesc: "Export all saved meals in your Presets list",
+    exportPresetsBtn: "Export All Presets (.csv)",
+    exporting: "Exporting...",
+    exportSuccess: (count, path) =>
+      `Exported ${count.toLocaleString()} rows · Saved to ${path}`,
+  },
+  onboarding: {
+    debugBadge: "Debug Mode",
+    skip: "Skip",
+    back: "Back",
+    next: "Next",
+    finish: "Start Using Calorust",
+    stepOf: (current, total) => `Step ${current}/${total}`,
+    mapSteps: [
+      "Language & Theme",
+      "AI Setup",
+      "TDEE",
+      "Daily Goal",
+      "Try Photo",
+    ],
+    brewingTitle: "Brewing your setup...",
+    brewingReady: "Cup is full. You're all set!",
+    brewingNextLabel: (stepName) => `Up next: ${stepName}`,
+    tapToContinue: "Tap to continue now",
+    tipLabel: "Quick Tip",
+    welcomeTitle: "Welcome to Calorust",
+    welcomeSubtitle: "Let's set up your preferences in a few quick steps so tracking stays effortless.",
+    welcomeTip: "You can switch themes anytime from the top-right button on the Today tab.",
+    apiTitle: "Connect AI Food Analysis",
+    apiSubtitle: "Add an API key so AI can estimate calories & macros from photos or notes (you can skip for now).",
+    apiTip: "Your API key stays on your device only. You can also analyze meals from notes without a photo.",
+    apiGeminiTab: "Gemini (Free)",
+    apiOtherTab: "Other Model",
+    apiSavedBadge: "Key configured",
+    tdeeTitle: "Calculate Your TDEE",
+    tdeeSubtitle: "Enter your body stats to get a personalized daily calorie and macro recommendation.",
+    tdeeTip: "TDEE estimates your daily energy burn to guide fat loss, maintenance, or lean bulk goals.",
+    tdeeResultNote: (bmr, tdee) => `BMR ${Math.round(bmr).toLocaleString()} · TDEE ${Math.round(tdee).toLocaleString()} kcal/day`,
+    goalTitle: "Review Your Daily Goal",
+    goalSubtitle: "Review and fine-tune your daily calories, carbs, protein, and fat targets.",
+    goalTip: "Calendar days turn green when you hit your target range. Tap the expand icon on Today to share your summary card.",
+    goalFromTdee: "Calculated from TDEE",
+    goalEditableHint: "Tap any number to edit",
+    photoTitle: "Try a Photo & Save to Presets",
+    photoSubtitle: "Snap or pick a meal photo and save it as a Preset for 1-tap logging later.",
+    photoTip: "In Presets, filter/sort by Carb, Protein, or Fat, and tap any photo in Grid view to edit it.",
+    photoTake: "Take Photo",
+    photoPick: "Pick Photo",
+    photoAnalyzeAi: "Analyze with AI",
+    photoAnalyzing: "AI is analyzing...",
+    photoNoKeyHint: "No API key set yet — you can still enter name & macros manually to save a preset.",
+    photoSavePreset: "Add to Presets",
+    photoSavedPreset: "Saved to Presets!",
+    photoNamePlaceholder: "e.g. Iced Americano, Chicken Rice",
+    doneTitle: "You're All Set!",
+    doneSubtitle: "Your Calorust workspace is ready. Start logging your first meal.",
+    doneStartBtn: "Start Using Calorust",
+    tourItems: [
+      { title: "Today", desc: "Track remaining calories, macro bars, and export/share your daily summary card." },
+      { title: "Camera", desc: "Snap a food photo or add a note for instant AI nutrition estimates." },
+      { title: "Presets", desc: "Log frequent meals in 1 tap and sort by Carb, Protein, or Fat." },
+      { title: "Calendar", desc: "Review monthly streaks with color-coded goal status." },
+    ],
   },
   systemCategories: {
     main: "Food",

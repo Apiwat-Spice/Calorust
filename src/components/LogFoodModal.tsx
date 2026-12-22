@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import {
   analyzeFoodPhoto,
+  estimateFoodText,
   formatError,
   getFoodImage,
   listFoodPresets,
@@ -72,7 +73,7 @@ type LogFlowState =
   | {
       kind: "analyzing";
       photo: PhotoAttachment;
-      previewUrl: string;
+      previewUrl: string | null;
       form: FoodFormState;
     }
   | {
@@ -362,6 +363,82 @@ export function LogFoodModal({
     ],
   );
 
+  const runTextAnalysis = useCallback(
+    async (
+      currentForm: FoodFormState,
+      source: "chooseSource" | "review" = "review",
+    ) => {
+      const trimmedName = currentForm.name.trim();
+      const trimmedNote = currentForm.note.trim();
+
+      if (!trimmedName && !trimmedNote) {
+        if (source === "chooseSource") {
+          setFlow({
+            kind: "chooseSource",
+            hint: currentForm.note,
+            error: t.logModal.analyzeTextRequired,
+          });
+        } else {
+          setFlow({
+            kind: "review",
+            photo: { kind: "none" },
+            form: currentForm,
+            error: t.logModal.analyzeTextRequired,
+          });
+        }
+        return;
+      }
+
+      setFlow({
+        kind: "analyzing",
+        photo: { kind: "none" },
+        previewUrl: null,
+        form: currentForm,
+      });
+
+      try {
+        const foodQuery = trimmedName || trimmedNote;
+        const extraNote =
+          trimmedName && trimmedNote ? trimmedNote : null;
+        const result = await estimateFoodText(foodQuery, extraNote);
+        setFlow({
+          kind: "review",
+          photo: { kind: "none" },
+          form: {
+            name: result.name || trimmedName || trimmedNote,
+            mealType: currentForm.mealType,
+            calories: String(Math.round(result.calories)),
+            carbsG: String(Math.round(result.carbsG * 10) / 10),
+            proteinG: String(Math.round(result.proteinG * 10) / 10),
+            fatG: String(Math.round(result.fatG * 10) / 10),
+            note: trimmedNote || currentForm.note,
+            saveAsPreset: currentForm.saveAsPreset,
+            presetCategoryId: currentForm.presetCategoryId,
+            presetIcon: currentForm.presetIcon,
+          },
+          aiMeta: {
+            servingDescription: result.servingDescription,
+            confidence: result.confidence,
+            notes: result.notes,
+          },
+        });
+      } catch (err: unknown) {
+        setFlow({
+          kind: "review",
+          photo: { kind: "none" },
+          form: currentForm,
+          error: `${t.logModal.aiFailedPrefix} ${formatError(err, t.common.unknownError)} ${t.logModal.aiFailedSuffix}`,
+        });
+      }
+    },
+    [
+      t.common.unknownError,
+      t.logModal.aiFailedPrefix,
+      t.logModal.aiFailedSuffix,
+      t.logModal.analyzeTextRequired,
+    ],
+  );
+
   async function handleFileSelected(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     e.target.value = "";
@@ -593,20 +670,36 @@ export function LogFoodModal({
               </button>
             </div>
 
-            <button
-              type="button"
-              onClick={() =>
-                setFlow({
-                  kind: "review",
-                  form: makeEmptyForm(flow.hint.trim()),
-                  photo: { kind: "none" },
-                })
-              }
-              className="w-full flex items-center justify-center gap-2 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 py-3.5 text-sm font-semibold text-slate-700 dark:text-slate-200 transition-colors"
-            >
-              <PenLine className="w-4 h-4" />
-              {t.logModal.manualEntry}
-            </button>
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() =>
+                  void runTextAnalysis(
+                    makeEmptyForm(flow.hint.trim()),
+                    "chooseSource",
+                  )
+                }
+                className="flex items-center justify-center gap-1.5 rounded-2xl border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/15 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 py-3.5 px-3 text-xs font-bold text-emerald-700 dark:text-emerald-300 transition-colors"
+              >
+                <Sparkles className="w-4 h-4 shrink-0" />
+                <span className="truncate">{t.logModal.analyzeWithNote}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  setFlow({
+                    kind: "review",
+                    form: makeEmptyForm(flow.hint.trim()),
+                    photo: { kind: "none" },
+                  })
+                }
+                className="flex items-center justify-center gap-1.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 py-3.5 px-3 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors"
+              >
+                <PenLine className="w-4 h-4 shrink-0" />
+                <span className="truncate">{t.logModal.manualEntry}</span>
+              </button>
+            </div>
 
             {/* Quick Pick from Presets */}
             {quickPresets.length > 0 && (
@@ -721,28 +814,46 @@ export function LogFoodModal({
       case "analyzing":
         return (
           <div className="space-y-4">
-            <div className="relative rounded-3xl overflow-hidden bg-slate-900 aspect-[4/3] border border-slate-200 dark:border-slate-800">
-              <img
-                src={flow.previewUrl}
-                alt={t.logModal.analyzingTitle}
-                className="w-full h-full object-cover opacity-80"
-              />
-              <div className="absolute inset-0 bg-gradient-to-b from-emerald-500/10 via-transparent to-slate-950/70" />
-              <div className="absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-emerald-400/40 to-transparent animate-scan pointer-events-none" />
-              <div className="absolute inset-x-4 bottom-4 flex items-center gap-3 rounded-2xl bg-slate-950/80 backdrop-blur-md px-4 py-3 text-white">
-                <Sparkles className="w-5 h-5 text-emerald-400 animate-pulse shrink-0" />
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold">
+            {flow.previewUrl ? (
+              <div className="relative rounded-3xl overflow-hidden bg-slate-900 aspect-[4/3] border border-slate-200 dark:border-slate-800">
+                <img
+                  src={flow.previewUrl}
+                  alt={t.logModal.analyzingTitle}
+                  className="w-full h-full object-cover opacity-80"
+                />
+                <div className="absolute inset-0 bg-gradient-to-b from-emerald-500/10 via-transparent to-slate-950/70" />
+                <div className="absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-emerald-400/40 to-transparent animate-scan pointer-events-none" />
+                <div className="absolute inset-x-4 bottom-4 flex items-center gap-3 rounded-2xl bg-slate-950/80 backdrop-blur-md px-4 py-3 text-white">
+                  <Sparkles className="w-5 h-5 text-emerald-400 animate-pulse shrink-0" />
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold">
+                      {t.logModal.analyzingTitle}
+                    </p>
+                    <p className="text-[11px] text-slate-300 truncate">
+                      {flow.form.note.trim()
+                        ? `${t.logModal.analyzingNotePrefix} ${flow.form.note.trim()}`
+                        : t.logModal.analyzingDefaultSubtitle}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="relative rounded-3xl overflow-hidden bg-gradient-to-br from-emerald-500/15 via-slate-100 to-emerald-500/10 dark:from-emerald-500/20 dark:via-slate-900 dark:to-emerald-500/10 border border-emerald-200/80 dark:border-emerald-500/30 p-6 flex flex-col items-center justify-center text-center gap-3 min-h-[180px]">
+                <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 dark:bg-emerald-500/25 flex items-center justify-center">
+                  <Sparkles className="w-6 h-6 text-emerald-600 dark:text-emerald-400 animate-pulse" />
+                </div>
+                <div className="space-y-1 max-w-full">
+                  <p className="text-sm font-bold text-slate-900 dark:text-white">
                     {t.logModal.analyzingTitle}
                   </p>
-                  <p className="text-[11px] text-slate-300 truncate">
+                  <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2">
                     {flow.form.note.trim()
                       ? `${t.logModal.analyzingNotePrefix} ${flow.form.note.trim()}`
-                      : t.logModal.analyzingDefaultSubtitle}
+                      : flow.form.name.trim() || t.logModal.analyzingDefaultSubtitle}
                   </p>
                 </div>
               </div>
-            </div>
+            )}
           </div>
         );
 
@@ -878,29 +989,48 @@ export function LogFoodModal({
               </div>
             ) : (
               !isSaving && (
-                <div className="rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 p-3 space-y-2">
-                  <span className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                    {t.logModal.photoLabel}
-                  </span>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => cameraInputRef.current?.click()}
-                      className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors"
-                    >
-                      <Camera className="w-3.5 h-3.5 shrink-0 text-emerald-500" />
-                      <span className="truncate">{t.logModal.takePhoto}</span>
-                    </button>
+                <div className="space-y-2.5">
+                  <div className="rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 p-3 space-y-2">
+                    <span className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                      {t.logModal.photoLabel}
+                    </span>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => cameraInputRef.current?.click()}
+                        className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors"
+                      >
+                        <Camera className="w-3.5 h-3.5 shrink-0 text-emerald-500" />
+                        <span className="truncate">{t.logModal.takePhoto}</span>
+                      </button>
 
-                    <button
-                      type="button"
-                      onClick={() => galleryInputRef.current?.click()}
-                      className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors"
-                    >
-                      <ImagePlus className="w-3.5 h-3.5 shrink-0 text-emerald-500" />
-                      <span className="truncate">{t.logModal.pickGallery}</span>
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => galleryInputRef.current?.click()}
+                        className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors"
+                      >
+                        <ImagePlus className="w-3.5 h-3.5 shrink-0 text-emerald-500" />
+                        <span className="truncate">{t.logModal.pickGallery}</span>
+                      </button>
+                    </div>
                   </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void runTextAnalysis(flow.form, "review");
+                    }}
+                    className="w-full flex items-center justify-center gap-2 rounded-2xl border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/15 py-2.5 text-xs font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 transition-colors"
+                  >
+                    {aiMeta ? (
+                      <RefreshCw className="w-3.5 h-3.5" />
+                    ) : (
+                      <Sparkles className="w-3.5 h-3.5" />
+                    )}
+                    {aiMeta
+                      ? t.logModal.reanalyzeWithNote
+                      : t.logModal.analyzeWithNote}
+                  </button>
                 </div>
               )
             )}
