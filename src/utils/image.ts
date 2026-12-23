@@ -113,6 +113,25 @@ export async function downloadPhotoDataUrl(
   dataUrl: string,
   suggestedName?: string,
 ): Promise<string> {
+  if (
+    typeof window !== "undefined" &&
+    typeof window.CaloriRustNative?.saveImageToGallery === "function"
+  ) {
+    const raw = window.CaloriRustNative.saveImageToGallery(
+      dataUrl,
+      suggestedName ?? "",
+    );
+    const parsed = JSON.parse(raw) as {
+      ok?: boolean;
+      path?: string;
+      error?: string;
+    };
+    if (!parsed.ok) {
+      throw new Error(parsed.error || "Failed to save image to gallery");
+    }
+    return parsed.path || "Pictures/Calorust";
+  }
+
   const inTauri =
     typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
   if (inTauri) {
@@ -128,6 +147,31 @@ export async function downloadPhotoDataUrl(
   link.click();
   document.body.removeChild(link);
   return filename;
+}
+
+export function shareImageNative(
+  dataUrl: string,
+  suggestedName: string,
+  title: string,
+  text: string,
+): boolean {
+  if (
+    typeof window === "undefined" ||
+    typeof window.CaloriRustNative?.shareImage !== "function"
+  ) {
+    return false;
+  }
+  const raw = window.CaloriRustNative.shareImage(
+    dataUrl,
+    suggestedName,
+    title,
+    text,
+  );
+  const parsed = JSON.parse(raw) as { ok?: boolean; error?: string };
+  if (!parsed.ok) {
+    throw new Error(parsed.error || "Failed to open share sheet");
+  }
+  return true;
 }
 
 /** Resizes an image file to at most `maxDim` px on the longest edge as JPEG data URL. */

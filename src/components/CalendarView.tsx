@@ -531,7 +531,7 @@ export function CalendarView({
                         key={group.key}
                         className="py-2.5 first:pt-1 last:pb-0"
                       >
-                        <div className="flex items-start gap-2.5">
+                        <div className="relative flex items-start gap-2.5 pl-5">
                           <button
                             type="button"
                             onClick={() =>
@@ -550,7 +550,7 @@ export function CalendarView({
                             {isStacked && (
                               <ChevronRight
                                 aria-hidden="true"
-                                className={`w-3.5 h-3.5 self-center shrink-0 transition-transform duration-200 ${
+                                className={`w-3.5 h-3.5 absolute left-0 top-1/2 -translate-y-1/2 transition-transform duration-200 ${
                                   isExpanded
                                     ? "rotate-90 text-emerald-600 dark:text-emerald-400"
                                     : "rotate-0 text-slate-400 dark:text-slate-500"
@@ -653,39 +653,38 @@ export function CalendarView({
                                   <button
                                     type="button"
                                     onClick={() => onEditFood(item)}
-                                    className="flex items-center justify-between gap-2 flex-1 min-w-0 text-left hover:opacity-80 transition-opacity"
+                                    className="flex-1 min-w-0 text-left hover:opacity-80 transition-opacity"
                                   >
-                                    <div className="min-w-0 flex-1">
-                                      <p className="text-[11px] font-semibold text-slate-700 dark:text-slate-200 truncate">
-                                        {t.todayView.itemNumber(idx + 1)}
-                                        {item.note ? (
-                                          <span className="font-normal text-slate-400 dark:text-slate-500">
-                                            {" "}
-                                            · {item.note}
-                                          </span>
-                                        ) : null}
-                                      </p>
-                                      <div className="flex flex-wrap items-center gap-1 mt-1 text-[10px] font-medium tabular-nums">
-                                        <span className="px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                                    <div className="flex items-center justify-between gap-2 min-w-0">
+                                      <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+                                        <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200 shrink-0 tabular-nums">
+                                          {t.todayView.itemNumber(idx + 1)}
+                                        </span>
+                                        <span className="px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-medium tabular-nums">
                                           {t.common.carbsShort}{" "}
                                           {Math.round(item.carbsG)}g
                                         </span>
-                                        <span className="px-1.5 py-0.5 rounded bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300">
+                                        <span className="px-1.5 py-0.5 rounded bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300 text-[10px] font-medium tabular-nums">
                                           {t.common.proteinShort}{" "}
                                           {Math.round(item.proteinG)}g
                                         </span>
-                                        <span className="px-1.5 py-0.5 rounded bg-violet-50 dark:bg-violet-500/15 text-violet-700 dark:text-violet-300">
+                                        <span className="px-1.5 py-0.5 rounded bg-violet-50 dark:bg-violet-500/15 text-violet-700 dark:text-violet-300 text-[10px] font-medium tabular-nums">
                                           {t.common.fatShort}{" "}
                                           {Math.round(item.fatG)}g
                                         </span>
                                       </div>
+                                      <span className="shrink-0 text-[11px] font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                                        {Math.round(
+                                          item.calories,
+                                        ).toLocaleString()}{" "}
+                                        {t.common.kcal}
+                                      </span>
                                     </div>
-                                    <span className="shrink-0 text-[11px] font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
-                                      {Math.round(
-                                        item.calories,
-                                      ).toLocaleString()}{" "}
-                                      {t.common.kcal}
-                                    </span>
+                                    {item.note ? (
+                                      <p className="text-[10px] text-slate-400 dark:text-slate-500 truncate mt-0.5">
+                                        {item.note}
+                                      </p>
+                                    ) : null}
                                   </button>
 
                                   <div className="shrink-0 flex items-center">

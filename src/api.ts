@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type {
   AppSettings,
   AppUpdateInfo,
+  CsvExportPayload,
   DailyGoal,
   DayDetail,
   DaySummary,
@@ -27,6 +28,14 @@ interface CaloriRustNativeBridge {
   requestNotificationPermission?: () => void;
   sendNotificationNow?: (title: string, body: string) => void;
   scheduleNotifications?: (payloadJson: string) => void;
+  saveImageToGallery?: (base64DataUrl: string, suggestedName: string) => string;
+  shareImage?: (
+    base64DataUrl: string,
+    suggestedName: string,
+    title: string,
+    text: string,
+  ) => string;
+  saveCsvFileAs?: (fileName: string, content: string) => void;
 }
 
 declare global {
@@ -244,10 +253,56 @@ export function clearAppData(scope: ClearDataScope): Promise<AppSettings> {
   return invoke<AppSettings>("clear_app_data", { scope });
 }
 
-export function exportCsvData(
+export async function exportCsvData(
   kind: ExportCsvKind,
   range: ExportCaloriesRange | null = null,
 ): Promise<ExportCsvResult> {
+  if (
+    typeof window !== "undefined" &&
+    typeof window.CaloriRustNative?.saveCsvFileAs === "function"
+  ) {
+    const payload = await invoke<CsvExportPayload>("prepare_csv_export", {
+      kind,
+      range,
+    });
+    return new Promise<ExportCsvResult>((resolve, reject) => {
+      const handler = (event: Event) => {
+        window.removeEventListener("calorust-save-file-result", handler);
+        const detail = (
+          event as CustomEvent<{
+            ok?: boolean;
+            cancelled?: boolean;
+            path?: string;
+            error?: string;
+          }>
+        ).detail;
+        if (detail?.cancelled) {
+          resolve({
+            filename: payload.filename,
+            savedPath: "",
+            rowCount: 0,
+            cancelled: true,
+          });
+          return;
+        }
+        if (!detail?.ok) {
+          reject(new Error(detail?.error || "Failed to save CSV file"));
+          return;
+        }
+        resolve({
+          filename: detail.path || payload.filename,
+          savedPath: detail.path || payload.filename,
+          rowCount: payload.rowCount,
+          cancelled: false,
+        });
+      };
+      window.addEventListener("calorust-save-file-result", handler);
+      window.CaloriRustNative!.saveCsvFileAs!(
+        payload.filename,
+        payload.content,
+      );
+    });
+  }
   return invoke<ExportCsvResult>("export_csv_data", { kind, range });
 }
 

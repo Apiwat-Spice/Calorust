@@ -51,6 +51,12 @@ cargo +stable-x86_64-pc-windows-gnu test --lib
 
 ## Release Summary
 
+### v0.5
+- **Android Gallery Save & Social Share**: Fixed image download on Android to save directly to the device gallery (`Pictures/Calorust` via MediaStore) and added native Android Share Sheet (`FileProvider`) for sharing daily summary cards to Instagram Stories, Facebook, Messenger, LINE, and other apps.
+- **Export CSV Save-As & Date Labels**: Added native Save-As file pickers on Windows (`SaveFileDialog`) and Android (SAF `CreateDocument`) for CSV exports, and added explicit period labels on the Export Calories button (`Year`, `Month + Year`, `DD/MM/YYYY-DD/MM/YYYY` for Week).
+- **On-Target Range Flexibility**: Added **No Minimum** and **No Maximum** checkboxes in Daily Goal (locks the corresponding input and skips under/over checks when enabled).
+- **Quick-Log Undo & Layout Polish**: Added an **Undo** button to the top "Added" toast in Presets with an extended `5.5s` auto-dismiss delay; aligned stacked food thumbnails and single-line sub-item rows (`#1 · C/P/F · kcal`) across both Today and Calendar views.
+
 ### v0.4
 - **Welcome Onboarding + Coffee Map**: First-run setup for language, theme, AI key, TDEE, editable goal (% or g), and sample photo preset, with animated Coffee Map progress and in-app tips.
 - **Multi-Provider AI**: Added OpenAI, OpenRouter, Claude, Groq, and Custom OpenAI-compatible endpoints alongside Gemini, plus text-only **Analyze with Note**, collapsible API How-To, delete key button, and missing-key badge.

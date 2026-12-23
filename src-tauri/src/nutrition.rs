@@ -22,15 +22,17 @@ pub fn evaluate_goal_status_with_range(
     }
 
     const RATIO_EPSILON: f64 = 1e-9;
+    let has_min = min_pct > 0;
+    let has_max = max_pct > 0;
     let min_ratio = f64::from(min_pct) / 100.0;
     let max_ratio = f64::from(max_pct) / 100.0;
     let ratio = total_calories / goal_calories;
-    if ratio + RATIO_EPSILON < min_ratio {
+    if has_min && ratio + RATIO_EPSILON < min_ratio {
         GoalStatus::Under
-    } else if ratio <= max_ratio + RATIO_EPSILON {
-        GoalStatus::OnTarget
-    } else {
+    } else if has_max && ratio > max_ratio + RATIO_EPSILON {
         GoalStatus::Over
+    } else {
+        GoalStatus::OnTarget
     }
 }
 

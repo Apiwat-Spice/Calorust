@@ -6,10 +6,10 @@ use crate::db::{
 use crate::gemini;
 use crate::images;
 use crate::models::{
-    AppError, AppSettings, AppUpdateInfo, DailyGoal, DayDetail, DaySummary, ExportCsvResult,
-    FoodLog, FoodPreset, GeminiAnalysisResult, GeminiQuotaInfo, MealColors, MealType,
-    PresetCategory, SaveFoodLogInput, SaveFoodPresetInput, SavePresetCategoryInput, TdeeInput,
-    TdeeResult,
+    AppError, AppSettings, AppUpdateInfo, CsvExportPayload, DailyGoal, DayDetail, DaySummary,
+    ExportCsvResult, FoodLog, FoodPreset, GeminiAnalysisResult, GeminiQuotaInfo, MealColors,
+    MealType, PresetCategory, SaveFoodLogInput, SaveFoodPresetInput, SavePresetCategoryInput,
+    TdeeInput, TdeeResult,
 };
 use crate::nutrition;
 use reqwest::{Client, StatusCode};
@@ -1074,24 +1074,22 @@ fn compute_export_date_range(
     }
 }
 
-#[tauri::command]
-pub fn export_csv_data(
-    app: tauri::AppHandle,
-    state: State<'_, AppState>,
-    kind: String,
-    range: Option<String>,
-) -> Result<ExportCsvResult, AppError> {
+fn build_csv_export(
+    db: &Database,
+    kind: &str,
+    range: Option<&str>,
+) -> Result<(String, String, usize), AppError> {
     let today = chrono::Local::now().date_naive();
     let today_stamp = today.format("%Y-%m-%d").to_string();
 
-    let (filename, csv_content, row_count) = match kind.trim() {
+    match kind.trim() {
         "calories" => {
-            let range_str = range.as_deref().unwrap_or("all");
+            let range_str = range.unwrap_or("all");
             let (start, end, suffix) = compute_export_date_range(range_str, today)?;
-            let logs = state
-                .db
-                .list_food_logs_for_export(start.as_deref(), end.as_deref())?;
-            let mut out = String::from("\u{FEFF}Date,Meal,Name,Calories (kcal),Carbs (g),Protein (g),Fat (g),Note\r\n");
+            let logs = db.list_food_logs_for_export(start.as_deref(), end.as_deref())?;
+            let mut out = String::from(
+                "\u{FEFF}Date,Meal,Name,Calories (kcal),Carbs (g),Protein (g),Fat (g),Note\r\n",
+            );
             for log in &logs {
                 out.push_str(&format!(
                     "{},{},{},{},{},{},{},{}\r\n",
@@ -1105,21 +1103,23 @@ pub fn export_csv_data(
                     csv_escape(&log.note),
                 ));
             }
-            (
+            Ok((
                 format!("calorust-calories-{suffix}-{today_stamp}.csv"),
                 out,
                 logs.len(),
-            )
+            ))
         }
         "presets" => {
-            let presets = state.db.list_food_presets(None, None)?;
-            let categories = state.db.list_preset_categories()?;
+            let presets = db.list_food_presets(None, None)?;
+            let categories = db.list_preset_categories()?;
             let cat_map: std::collections::HashMap<i64, String> = categories
                 .into_iter()
                 .map(|c| (c.id, c.name))
                 .collect();
 
-            let mut out = String::from("\u{FEFF}Category,Name,Calories (kcal),Carbs (g),Protein (g),Fat (g),Usage Count,Note\r\n");
+            let mut out = String::from(
+                "\u{FEFF}Category,Name,Calories (kcal),Carbs (g),Protein (g),Fat (g),Usage Count,Note\r\n",
+            );
             for preset in &presets {
                 let category_name = preset
                     .category_id
@@ -1138,33 +1138,155 @@ pub fn export_csv_data(
                     csv_escape(&preset.note),
                 ));
             }
-            (
+            Ok((
                 format!("calorust-presets-{today_stamp}.csv"),
                 out,
                 presets.len(),
-            )
+            ))
         }
-        other => {
-            return Err(AppError::Validation(format!(
-                "ประเภทการ Export ไม่ถูกต้อง: {other}"
-            )));
-        }
-    };
+        other => Err(AppError::Validation(format!(
+            "ประเภทการ Export ไม่ถูกต้อง: {other}"
+        ))),
+    }
+}
 
-    let target_dir = app
+#[cfg(target_os = "windows")]
+fn pick_save_csv_path_windows(
+    initial_dir: &std::path::Path,
+    default_filename: &str,
+) -> Result<Option<std::path::PathBuf>, AppError> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x08000000;
+
+    let script = r#"
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+Add-Type -AssemblyName System.Windows.Forms
+$owner = New-Object System.Windows.Forms.Form
+$owner.TopMost = $true
+$dlg = New-Object System.Windows.Forms.SaveFileDialog
+$dlg.Title = 'Export CSV'
+$dlg.Filter = 'CSV files (*.csv)|*.csv|All files (*.*)|*.*'
+$dlg.DefaultExt = 'csv'
+$dlg.AddExtension = $true
+$dlg.OverwritePrompt = $true
+$dlg.FileName = $env:CALORUST_SAVE_NAME
+if ($env:CALORUST_SAVE_DIR -and (Test-Path $env:CALORUST_SAVE_DIR)) {
+    $dlg.InitialDirectory = $env:CALORUST_SAVE_DIR
+}
+$result = $dlg.ShowDialog($owner)
+$owner.Dispose()
+if ($result -eq [System.Windows.Forms.DialogResult]::OK) {
+    Write-Output $dlg.FileName
+}
+"#;
+
+    let output = std::process::Command::new("powershell")
+        .args([
+            "-Sta",
+            "-NoProfile",
+            "-NonInteractive",
+            "-WindowStyle",
+            "Hidden",
+            "-Command",
+            script,
+        ])
+        .env("CALORUST_SAVE_DIR", initial_dir.as_os_str())
+        .env("CALORUST_SAVE_NAME", default_filename)
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|e| AppError::Io(format!("ไม่สามารถเปิดหน้าต่างเลือกตำแหน่งบันทึกไฟล์ได้: {e}")))?;
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(AppError::Io(format!(
+            "หน้าต่างเลือกตำแหน่งบันทึกไฟล์ขัดข้อง: {}",
+            stderr.trim()
+        )));
+    }
+
+    let chosen = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if chosen.is_empty() {
+        Ok(None)
+    } else {
+        Ok(Some(std::path::PathBuf::from(chosen)))
+    }
+}
+
+#[tauri::command]
+pub fn prepare_csv_export(
+    state: State<'_, AppState>,
+    kind: String,
+    range: Option<String>,
+) -> Result<CsvExportPayload, AppError> {
+    let (filename, content, row_count) = build_csv_export(&state.db, &kind, range.as_deref())?;
+    Ok(CsvExportPayload {
+        filename,
+        content,
+        row_count,
+    })
+}
+
+#[tauri::command]
+pub async fn export_csv_data(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    kind: String,
+    range: Option<String>,
+) -> Result<ExportCsvResult, AppError> {
+    let (filename, csv_content, row_count) =
+        build_csv_export(&state.db, &kind, range.as_deref())?;
+
+    let default_dir = app
         .path()
         .download_dir()
         .or_else(|_| app.path().document_dir())
         .map_err(|e| AppError::Io(format!("ไม่สามารถเข้าถึงโฟลเดอร์ดาวน์โหลดได้: {e}")))?;
-    std::fs::create_dir_all(&target_dir)?;
 
-    let full_path = target_dir.join(&filename);
+    #[cfg(target_os = "windows")]
+    let full_path = {
+        let dir_clone = default_dir.clone();
+        let name_clone = filename.clone();
+        let picked = tauri::async_runtime::spawn_blocking(move || {
+            pick_save_csv_path_windows(&dir_clone, &name_clone)
+        })
+        .await
+        .map_err(|e| AppError::Io(format!("ไม่สามารถเปิดหน้าต่างบันทึกไฟล์ได้: {e}")))??;
+        match picked {
+            Some(path) => path,
+            None => {
+                return Ok(ExportCsvResult {
+                    filename,
+                    saved_path: String::new(),
+                    row_count: 0,
+                    cancelled: true,
+                });
+            }
+        }
+    };
+
+    #[cfg(not(target_os = "windows"))]
+    let full_path = {
+        std::fs::create_dir_all(&default_dir)?;
+        default_dir.join(&filename)
+    };
+
+    if let Some(parent) = full_path.parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent)?;
+        }
+    }
     std::fs::write(&full_path, csv_content.as_bytes())?;
 
+    let final_filename = full_path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or(filename);
+
     Ok(ExportCsvResult {
-        filename,
+        filename: final_filename,
         saved_path: full_path.to_string_lossy().into_owned(),
         row_count,
+        cancelled: false,
     })
 }
 

@@ -18,9 +18,11 @@ import {
   Search,
   SlidersHorizontal,
   Trash2,
+  Undo2,
   X,
 } from "lucide-react";
 import {
+  deleteFoodLog,
   deleteFoodPreset,
   deletePresetCategory,
   formatError,
@@ -180,7 +182,12 @@ export function PresetsView({
   const [loggingPresetId, setLoggingPresetId] = useState<number | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const [deletingPresetId, setDeletingPresetId] = useState<number | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{
+    message: string;
+    log: FoodLog;
+    presetId: number;
+  } | null>(null);
+  const [undoingToast, setUndoingToast] = useState(false);
 
   const [presetModal, setPresetModal] = useState<PresetModalState>({
     kind: "closed",
@@ -258,7 +265,7 @@ export function PresetsView({
 
   useEffect(() => {
     if (!toast) return;
-    const timer = window.setTimeout(() => setToast(null), 2600);
+    const timer = window.setTimeout(() => setToast(null), 5500);
     return () => window.clearTimeout(timer);
   }, [toast]);
 
@@ -417,12 +424,39 @@ export function PresetsView({
             : item,
         ),
       );
-      setToast(t.presetsView.addedToast(preset.name, t.meals[quickMeal]));
+      setToast({
+        message: t.presetsView.addedToast(preset.name, t.meals[quickMeal]),
+        log,
+        presetId: preset.id,
+      });
       onPresetLogged(log);
     } catch (err: unknown) {
       setError(formatError(err, t.common.unknownError));
     } finally {
       setLoggingPresetId(null);
+    }
+  }
+
+  async function handleUndoQuickLog() {
+    if (!toast || undoingToast) return;
+    const current = toast;
+    setUndoingToast(true);
+    setError(null);
+    try {
+      await deleteFoodLog(current.log.id);
+      setPresets((prev) =>
+        prev.map((item) =>
+          item.id === current.presetId
+            ? { ...item, usageCount: Math.max(0, item.usageCount - 1) }
+            : item,
+        ),
+      );
+      setToast(null);
+      onPresetLogged(current.log);
+    } catch (err: unknown) {
+      setError(formatError(err, t.common.unknownError));
+    } finally {
+      setUndoingToast(false);
     }
   }
 
@@ -493,12 +527,25 @@ export function PresetsView({
       {toast && (
         <div
           role="status"
-          className="fixed top-[calc(1rem+env(safe-area-inset-top,0px))] left-1/2 -translate-x-1/2 z-50 max-w-xs w-[calc(100%-2rem)] rounded-2xl bg-slate-900 dark:bg-emerald-600 text-white px-4 py-2.5 text-xs font-semibold shadow-lg flex items-center gap-2"
+          className="fixed top-[calc(1rem+env(safe-area-inset-top,0px))] left-1/2 -translate-x-1/2 z-50 max-w-sm w-[calc(100%-2rem)] rounded-2xl bg-slate-900 dark:bg-emerald-600 text-white pl-3.5 pr-2 py-2 text-xs font-semibold shadow-lg flex items-center gap-2"
         >
           <span className="w-5 h-5 rounded-full bg-emerald-500 dark:bg-white/20 flex items-center justify-center shrink-0">
             <Check className="w-3 h-3 text-white" />
           </span>
-          <span className="truncate">{toast}</span>
+          <span className="flex-1 min-w-0 truncate">{toast.message}</span>
+          <button
+            type="button"
+            disabled={undoingToast}
+            onClick={() => void handleUndoQuickLog()}
+            className="shrink-0 inline-flex items-center gap-1 rounded-xl bg-white/15 hover:bg-white/25 active:scale-95 px-2.5 py-1 text-[11px] font-bold text-white disabled:opacity-50 transition-all"
+          >
+            {undoingToast ? (
+              <Loader2 className="w-3 h-3 animate-spin" />
+            ) : (
+              <Undo2 className="w-3 h-3" />
+            )}
+            <span>{lang === "en" ? "Undo" : "ย้อนกลับ"}</span>
+          </button>
         </div>
       )}
 

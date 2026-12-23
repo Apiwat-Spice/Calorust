@@ -1,6 +1,6 @@
 [package]
 name = "calori-rust"
-version = "0.4.0"
+version = "0.5.0"
 description = "Mobile calorie and macro tracker built with Rust, Tauri 2, SQLite, and Gemini Vision API"
 authors = ["calori-rust"]
 edition = "2021"

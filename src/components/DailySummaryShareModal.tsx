@@ -26,7 +26,7 @@ import {
 import { getMealHeaderStyle, normalizeHexColor } from "../utils/color";
 import { formatDateFull } from "../utils/date";
 import { groupFoodLogs, type FoodLogGroup } from "../utils/foodGroups";
-import { downloadPhotoDataUrl } from "../utils/image";
+import { downloadPhotoDataUrl, shareImageNative } from "../utils/image";
 import { CalorieRing } from "./CalorieRing";
 import { FoodThumbnail } from "./FoodThumbnail";
 import { MacroBars } from "./MacroBars";
@@ -641,8 +641,8 @@ export function DailySummaryShareModal({
       const dataUrl = await renderSummaryCanvas();
       await downloadPhotoDataUrl(dataUrl, `calorust-summary-${selectedDate}`);
       setFeedback(t.todayView.summarySavedImage);
-    } catch {
-      // Non-fatal
+    } catch (err) {
+      setFeedback(err instanceof Error ? err.message : String(err));
     } finally {
       setSaving(false);
     }
@@ -656,6 +656,18 @@ export function DailySummaryShareModal({
       const dataUrl = await renderSummaryCanvas();
       const shareText = buildShareText();
       const shareTitle = `${t.common.appName} — ${dateLabel}`;
+
+      if (
+        shareImageNative(
+          dataUrl,
+          `calorust-summary-${selectedDate}`,
+          shareTitle,
+          shareText,
+        )
+      ) {
+        setFeedback(t.todayView.summaryShared);
+        return;
+      }
 
       const res = await fetch(dataUrl);
       const blob = await res.blob();

@@ -212,17 +212,20 @@ impl Database {
             ));
         }
 
-        if !(50..=100).contains(&goal.target_min_pct) {
+        if goal.target_min_pct != 0 && !(50..=100).contains(&goal.target_min_pct) {
             return Err(AppError::Validation(
                 "ค่าต่ำสุดถึงเป้า (Min %) ต้องอยู่ระหว่าง 50 ถึง 100".to_string(),
             ));
         }
-        if !(100..=200).contains(&goal.target_max_pct) {
+        if goal.target_max_pct != 0 && !(100..=200).contains(&goal.target_max_pct) {
             return Err(AppError::Validation(
                 "ค่าสูงสุดถึงเป้า (Max %) ต้องอยู่ระหว่าง 100 ถึง 200".to_string(),
             ));
         }
-        if goal.target_min_pct > goal.target_max_pct {
+        if goal.target_min_pct != 0
+            && goal.target_max_pct != 0
+            && goal.target_min_pct > goal.target_max_pct
+        {
             return Err(AppError::Validation(
                 "ค่าต่ำสุด (Min %) ต้องไม่มากกว่าค่าสูงสุด (Max %)".to_string(),
             ));

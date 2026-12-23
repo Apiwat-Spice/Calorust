@@ -66,12 +66,14 @@ export function MacroBars({
         const widthPct = Math.min(100, Math.max(0, rawPct));
         const minPct = goal.targetMinPct ?? 90;
         const maxPct = goal.targetMaxPct ?? 110;
-        const isOver = row.target > 0 && exactPct > maxPct + 1e-6;
+        const hasMin = minPct > 0;
+        const hasMax = maxPct > 0;
+        const isOver = row.target > 0 && hasMax && exactPct > maxPct + 1e-6;
         const isOnTarget =
           row.target > 0 &&
           row.consumed > 0 &&
-          exactPct + 1e-6 >= minPct &&
-          exactPct <= maxPct + 1e-6;
+          (!hasMin || exactPct + 1e-6 >= minPct) &&
+          (!hasMax || exactPct <= maxPct + 1e-6);
 
         const activeTextClass = isOver
           ? "text-rose-500 dark:text-rose-400"

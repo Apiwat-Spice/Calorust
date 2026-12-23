@@ -61,6 +61,7 @@ pub fn run() {
             commands::check_gemini_quota,
             commands::open_external_url,
             commands::send_os_notification,
+            commands::prepare_csv_export,
             commands::export_csv_data,
             commands::clear_app_data,
             commands::check_app_update,

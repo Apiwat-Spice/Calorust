@@ -36,9 +36,11 @@ function computeCalorieStatus(
   if (consumed <= 0) return "empty";
   if (goal <= 0) return "under";
   const pct = (consumed / goal) * 100;
-  if (pct > maxPct + 1e-6) return "over";
-  if (pct + 1e-6 >= minPct) return "onTarget";
-  return "under";
+  const hasMin = minPct > 0;
+  const hasMax = maxPct > 0;
+  if (hasMax && pct > maxPct + 1e-6) return "over";
+  if (hasMin && pct + 1e-6 < minPct) return "under";
+  return "onTarget";
 }
 
 export function CalorieRing({

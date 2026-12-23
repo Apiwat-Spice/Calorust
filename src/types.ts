@@ -230,6 +230,13 @@ export interface ExportCsvResult {
   filename: string;
   savedPath: string;
   rowCount: number;
+  cancelled?: boolean;
+}
+
+export interface CsvExportPayload {
+  filename: string;
+  content: string;
+  rowCount: number;
 }
 
 export interface PresetCategory {

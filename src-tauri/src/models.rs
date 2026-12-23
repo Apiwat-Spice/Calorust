@@ -376,6 +376,15 @@ pub struct ExportCsvResult {
     pub filename: String,
     pub saved_path: String,
     pub row_count: usize,
+    pub cancelled: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CsvExportPayload {
+    pub filename: String,
+    pub content: String,
+    pub row_count: usize,
 }
 
 #[derive(Debug, Error)]

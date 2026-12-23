@@ -77,7 +77,12 @@ import {
   type ThemeMode,
 } from "../types";
 import { getMealHeaderStyle, normalizeHexColor } from "../utils/color";
-import { todayIso } from "../utils/date";
+import {
+  formatMonthYear,
+  getWeekDates,
+  parseIsoDate,
+  todayIso,
+} from "../utils/date";
 import {
   buildDeficitSummary,
   clearNotificationSettingsStorage,
@@ -106,6 +111,31 @@ interface SettingsViewProps {
   onNotificationSettingsChange: (next: NotificationSettings) => void;
   onGoalUpdated: () => void;
   onResetToWelcome: () => void;
+}
+
+function formatExportRangeDetail(
+  range: ExportCaloriesRange,
+  lang: Language,
+): string {
+  const now = new Date();
+  const displayYear = (y: number) => (lang === "en" ? y : y + 543);
+  if (range === "year") {
+    return String(displayYear(now.getFullYear()));
+  }
+  if (range === "month") {
+    return formatMonthYear(now.getFullYear(), now.getMonth() + 1, lang);
+  }
+  if (range === "week") {
+    const week = getWeekDates(todayIso());
+    const fmt = (iso: string) => {
+      const d = parseIsoDate(iso);
+      const dd = String(d.getDate()).padStart(2, "0");
+      const mm = String(d.getMonth() + 1).padStart(2, "0");
+      return `${dd}/${mm}/${displayYear(d.getFullYear())}`;
+    };
+    return `${fmt(week[0])}-${fmt(week[6])}`;
+  }
+  return "";
 }
 
 function ToggleSwitch({
@@ -304,8 +334,8 @@ function goalToInputStrings(g: DailyGoal): GoalInputStrings {
     carbsG: String(g.carbsG),
     proteinG: String(g.proteinG),
     fatG: String(g.fatG),
-    targetMinPct: String(g.targetMinPct),
-    targetMaxPct: String(g.targetMaxPct),
+    targetMinPct: g.targetMinPct > 0 ? String(g.targetMinPct) : "",
+    targetMaxPct: g.targetMaxPct > 0 ? String(g.targetMaxPct) : "",
   };
 }
 
@@ -428,6 +458,10 @@ export function SettingsView({
     }),
   );
   const [ratioMode, setRatioMode] = useState(false);
+  const [noMinTarget, setNoMinTarget] = useState(false);
+  const [noMaxTarget, setNoMaxTarget] = useState(false);
+  const [lastMinPct, setLastMinPct] = useState(90);
+  const [lastMaxPct, setLastMaxPct] = useState(110);
   const [carbsPct, setCarbsPct] = useState(45);
   const [proteinPct, setProteinPct] = useState(30);
   const [fatPct, setFatPct] = useState(25);
@@ -490,6 +524,10 @@ export function SettingsView({
         };
         setGoal(normalized);
         setGoalInputs(goalToInputStrings(normalized));
+        setNoMinTarget(normalized.targetMinPct === 0);
+        setNoMaxTarget(normalized.targetMaxPct === 0);
+        if (normalized.targetMinPct > 0) setLastMinPct(normalized.targetMinPct);
+        if (normalized.targetMaxPct > 0) setLastMaxPct(normalized.targetMaxPct);
         const ratios = ratiosFromGoal(normalized);
         setCarbsPct(ratios.c);
         setProteinPct(ratios.p);
@@ -826,12 +864,12 @@ export function SettingsView({
       });
       return;
     }
+    const effectiveMin = noMinTarget ? 0 : goal.targetMinPct;
+    const effectiveMax = noMaxTarget ? 0 : goal.targetMaxPct;
     if (
-      goal.targetMinPct < 50 ||
-      goal.targetMinPct > 100 ||
-      goal.targetMaxPct < 100 ||
-      goal.targetMaxPct > 200 ||
-      goal.targetMinPct > goal.targetMaxPct
+      (!noMinTarget && (effectiveMin < 50 || effectiveMin > 100)) ||
+      (!noMaxTarget && (effectiveMax < 100 || effectiveMax > 200)) ||
+      (!noMinTarget && !noMaxTarget && effectiveMin > effectiveMax)
     ) {
       setGoalBanner({
         kind: "error",
@@ -843,9 +881,17 @@ export function SettingsView({
     setSavingGoal(true);
     setGoalBanner({ kind: "idle" });
     try {
-      const saved = await updateGoal(goal);
+      const saved = await updateGoal({
+        ...goal,
+        targetMinPct: effectiveMin,
+        targetMaxPct: effectiveMax,
+      });
       setGoal(saved);
       setGoalInputs(goalToInputStrings(saved));
+      setNoMinTarget(saved.targetMinPct === 0);
+      setNoMaxTarget(saved.targetMaxPct === 0);
+      if (saved.targetMinPct > 0) setLastMinPct(saved.targetMinPct);
+      if (saved.targetMaxPct > 0) setLastMaxPct(saved.targetMaxPct);
       onGoalUpdated();
       setGoalBanner({ kind: "success", text: t.settingsView.goalSaved });
     } catch (err: unknown) {
@@ -886,6 +932,9 @@ export function SettingsView({
         kind,
         kind === "calories" ? exportRange : null,
       );
+      if (res.cancelled) {
+        return;
+      }
       setExportBanner({
         kind: "success",
         text: t.settingsView.exportSuccess(res.rowCount, res.savedPath),
@@ -2023,7 +2072,16 @@ export function SettingsView({
                 </h2>
                 {!goalOpen && (
                   <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums truncate">
-                    {goal.calories.toLocaleString()} {t.common.kcal} · {goal.targetMinPct}–{goal.targetMaxPct}%
+                    {goal.calories.toLocaleString()} {t.common.kcal} ·{" "}
+                    {noMinTarget && noMaxTarget
+                      ? lang === "en"
+                        ? "No limit"
+                        : "ไม่จำกัด"
+                      : noMinTarget
+                        ? `≤${goal.targetMaxPct}%`
+                        : noMaxTarget
+                          ? `≥${goal.targetMinPct}%`
+                          : `${goal.targetMinPct}–${goal.targetMaxPct}%`}
                     {!isDefaultPrimaryMetrics(goal.primaryMetrics)
                       ? ` · ${goal.primaryMetrics.map((m) => t.settingsView.primaryMetricShort[m]).join("+")}`
                       : ""}
@@ -2360,26 +2418,71 @@ export function SettingsView({
                     inputMode="numeric"
                     min={50}
                     max={100}
-                    value={goalInputs.targetMinPct}
+                    disabled={noMinTarget}
+                    placeholder={noMinTarget ? "—" : "90"}
+                    value={noMinTarget ? "" : goalInputs.targetMinPct}
                     onChange={(e) => {
                       const raw = e.target.value;
+                      const parsed = Math.max(
+                        0,
+                        Number.parseInt(raw, 10) || 0,
+                      );
                       setGoalInputs((prev) => ({ ...prev, targetMinPct: raw }));
                       setGoal((prev) => ({
                         ...prev,
-                        targetMinPct: Math.max(
-                          0,
-                          Number.parseInt(raw, 10) || 0,
-                        ),
+                        targetMinPct: parsed,
                       }));
+                      if (parsed > 0) setLastMinPct(parsed);
                     }}
-                    onBlur={() =>
-                      setGoalInputs((prev) => ({
-                        ...prev,
-                        targetMinPct: String(goal.targetMinPct),
-                      }))
-                    }
-                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm font-semibold tabular-nums text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    onBlur={() => {
+                      if (!noMinTarget) {
+                        setGoalInputs((prev) => ({
+                          ...prev,
+                          targetMinPct: String(goal.targetMinPct),
+                        }));
+                      }
+                    }}
+                    className={`w-full rounded-xl border px-3 py-2 text-sm font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-500 ${
+                      noMinTarget
+                        ? "border-slate-200/70 dark:border-slate-800 bg-slate-100 dark:bg-slate-800/70 text-slate-400 dark:text-slate-500 cursor-not-allowed"
+                        : "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
+                    }`}
                   />
+                  <label className="mt-1.5 inline-flex items-center gap-1.5 cursor-pointer select-none text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    <input
+                      type="checkbox"
+                      checked={noMinTarget}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setNoMinTarget(checked);
+                        if (checked) {
+                          if (goal.targetMinPct > 0) {
+                            setLastMinPct(goal.targetMinPct);
+                          }
+                          setGoal((prev) => ({ ...prev, targetMinPct: 0 }));
+                          setGoalInputs((prev) => ({
+                            ...prev,
+                            targetMinPct: "",
+                          }));
+                        } else {
+                          const restored =
+                            lastMinPct >= 50 && lastMinPct <= 100
+                              ? lastMinPct
+                              : 90;
+                          setGoal((prev) => ({
+                            ...prev,
+                            targetMinPct: restored,
+                          }));
+                          setGoalInputs((prev) => ({
+                            ...prev,
+                            targetMinPct: String(restored),
+                          }));
+                        }
+                      }}
+                      className="w-3.5 h-3.5 rounded border-slate-300 dark:border-slate-600 accent-emerald-500 cursor-pointer"
+                    />
+                    <span>{lang === "en" ? "No Minimum" : "ไม่จำกัดต่ำสุด"}</span>
+                  </label>
                 </div>
                 <div>
                   <label
@@ -2394,26 +2497,71 @@ export function SettingsView({
                     inputMode="numeric"
                     min={100}
                     max={200}
-                    value={goalInputs.targetMaxPct}
+                    disabled={noMaxTarget}
+                    placeholder={noMaxTarget ? "—" : "110"}
+                    value={noMaxTarget ? "" : goalInputs.targetMaxPct}
                     onChange={(e) => {
                       const raw = e.target.value;
+                      const parsed = Math.max(
+                        0,
+                        Number.parseInt(raw, 10) || 0,
+                      );
                       setGoalInputs((prev) => ({ ...prev, targetMaxPct: raw }));
                       setGoal((prev) => ({
                         ...prev,
-                        targetMaxPct: Math.max(
-                          0,
-                          Number.parseInt(raw, 10) || 0,
-                        ),
+                        targetMaxPct: parsed,
                       }));
+                      if (parsed > 0) setLastMaxPct(parsed);
                     }}
-                    onBlur={() =>
-                      setGoalInputs((prev) => ({
-                        ...prev,
-                        targetMaxPct: String(goal.targetMaxPct),
-                      }))
-                    }
-                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm font-semibold tabular-nums text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    onBlur={() => {
+                      if (!noMaxTarget) {
+                        setGoalInputs((prev) => ({
+                          ...prev,
+                          targetMaxPct: String(goal.targetMaxPct),
+                        }));
+                      }
+                    }}
+                    className={`w-full rounded-xl border px-3 py-2 text-sm font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-500 ${
+                      noMaxTarget
+                        ? "border-slate-200/70 dark:border-slate-800 bg-slate-100 dark:bg-slate-800/70 text-slate-400 dark:text-slate-500 cursor-not-allowed"
+                        : "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
+                    }`}
                   />
+                  <label className="mt-1.5 inline-flex items-center gap-1.5 cursor-pointer select-none text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    <input
+                      type="checkbox"
+                      checked={noMaxTarget}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setNoMaxTarget(checked);
+                        if (checked) {
+                          if (goal.targetMaxPct > 0) {
+                            setLastMaxPct(goal.targetMaxPct);
+                          }
+                          setGoal((prev) => ({ ...prev, targetMaxPct: 0 }));
+                          setGoalInputs((prev) => ({
+                            ...prev,
+                            targetMaxPct: "",
+                          }));
+                        } else {
+                          const restored =
+                            lastMaxPct >= 100 && lastMaxPct <= 200
+                              ? lastMaxPct
+                              : 110;
+                          setGoal((prev) => ({
+                            ...prev,
+                            targetMaxPct: restored,
+                          }));
+                          setGoalInputs((prev) => ({
+                            ...prev,
+                            targetMaxPct: String(restored),
+                          }));
+                        }
+                      }}
+                      className="w-3.5 h-3.5 rounded border-slate-300 dark:border-slate-600 accent-emerald-500 cursor-pointer"
+                    />
+                    <span>{lang === "en" ? "No Maximum" : "ไม่จำกัดสูงสุด"}</span>
+                  </label>
                 </div>
               </div>
             </div>
@@ -3271,8 +3419,17 @@ export function SettingsView({
                     </>
                   ) : (
                     <>
-                      <Download className="w-3.5 h-3.5" />
-                      <span>{t.settingsView.exportCaloriesBtn}</span>
+                      <Download className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        {t.settingsView.exportCaloriesBtn}
+                        {(() => {
+                          const detail = formatExportRangeDetail(
+                            exportRange,
+                            lang,
+                          );
+                          return detail ? ` (${detail})` : "";
+                        })()}
+                      </span>
                     </>
                   )}
                 </button>
