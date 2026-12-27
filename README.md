@@ -12,7 +12,7 @@ Mobile calorie and macro tracker built with **Rust + Tauri 2.0**, local **SQLite
 
 ## Prerequisites
 
-- Node.js 18+
+- Node.js 
 - Rust (`rustup`, toolchain `stable-x86_64-pc-windows-gnu` or MSVC Build Tools on Windows)
 - Free Gemini API key from [Google AI Studio](https://aistudio.google.com/api-keys) (or OpenAI / OpenRouter / Claude / Groq / Custom endpoint)
 
