@@ -495,6 +495,25 @@ export function PresetFormModal({
             />
           </div>
 
+          {/* Note (for AI & user reference) */}
+          <div>
+            <label
+              htmlFor="preset-note"
+              className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5"
+            >
+              {t.presetForm.noteLabel}
+            </label>
+            <input
+              id="preset-note"
+              type="text"
+              disabled={saving}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder={t.presetForm.notePlaceholder}
+              className="w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 px-3.5 py-2.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            />
+          </div>
+
           {/* AI Helpers */}
           <div className="grid grid-cols-2 gap-2">
             <button
@@ -671,25 +690,6 @@ export function PresetFormModal({
                 className="w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 px-3.5 py-2 text-sm font-semibold tabular-nums text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-violet-500"
               />
             </div>
-          </div>
-
-          {/* Note */}
-          <div>
-            <label
-              htmlFor="preset-note"
-              className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5"
-            >
-              {t.presetForm.noteLabel}
-            </label>
-            <input
-              id="preset-note"
-              type="text"
-              disabled={saving}
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder={t.presetForm.notePlaceholder}
-              className="w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 px-3.5 py-2.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-            />
           </div>
 
           <button

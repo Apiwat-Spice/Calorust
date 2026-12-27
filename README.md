@@ -51,6 +51,10 @@ cargo +stable-x86_64-pc-windows-gnu test --lib
 
 ## Release Summary
 
+### v0.6
+- **Live Daily Notifications on Android**: Fixed stale previous-day notification text when crossing midnight without opening the app. `ReminderReceiver` now computes today's calorie and macro deficit dynamically at alarm fire time from SQLite (`calorirust.db`) with automatic zero-reset on date rollover, and schedules the End-of-Day reminder daily while skipping it when targets are already met.
+- **AI Note Placement**: Moved the extra note field for AI above the **Analyze with AI** / **Analyze with Note** buttons in both the Log Food and Preset forms for faster note-assisted analysis.
+
 ### v0.5
 - **Android Gallery Save & Social Share**: Fixed image download on Android to save directly to the device gallery (`Pictures/Calorust` via MediaStore) and added native Android Share Sheet (`FileProvider`) for sharing daily summary cards to Instagram Stories, Facebook, Messenger, LINE, and other apps.
 - **Export CSV Save-As & Date Labels**: Added native Save-As file pickers on Windows (`SaveFileDialog`) and Android (SAF `CreateDocument`) for CSV exports, and added explicit period labels on the Export Calories button (`Year`, `Month + Year`, `DD/MM/YYYY-DD/MM/YYYY` for Week).

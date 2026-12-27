@@ -178,7 +178,15 @@ class MainActivity : TauriActivity() {
 
       try {
         val root = JSONObject(payloadJson)
-        if (!root.optBoolean("enabled", false)) return
+        val prefs = getSharedPreferences(ReminderReceiver.PREFS_NAME, Context.MODE_PRIVATE)
+        if (!root.optBoolean("enabled", false)) {
+          prefs.edit().remove(ReminderReceiver.PREF_CONTEXT_JSON).apply()
+          return
+        }
+        val contextObj = root.optJSONObject("context")
+        if (contextObj != null) {
+          prefs.edit().putString(ReminderReceiver.PREF_CONTEXT_JSON, contextObj.toString()).apply()
+        }
         val items = root.optJSONArray("items") ?: JSONArray()
         val now = System.currentTimeMillis()
 
@@ -187,7 +195,9 @@ class MainActivity : TauriActivity() {
           val id = item.optInt("id", 2001 + i)
           val title = item.optString("title", "Calorust")
           val body = item.optString("body", "")
-          if (body.isBlank()) continue
+          val dynamicDeficit = item.optBoolean("dynamicDeficit", false)
+          val onlyIfDeficit = item.optBoolean("onlyIfDeficit", false)
+          if (!dynamicDeficit && body.isBlank()) continue
 
           val triggerAtMillis = if (item.has("delayHours")) {
             val hours = item.optLong("delayHours", 24L).coerceAtLeast(1L)
@@ -211,6 +221,8 @@ class MainActivity : TauriActivity() {
             putExtra(ReminderReceiver.EXTRA_ID, id)
             putExtra(ReminderReceiver.EXTRA_TITLE, title)
             putExtra(ReminderReceiver.EXTRA_BODY, body)
+            putExtra(ReminderReceiver.EXTRA_DYNAMIC_DEFICIT, dynamicDeficit)
+            putExtra(ReminderReceiver.EXTRA_ONLY_IF_DEFICIT, onlyIfDeficit)
           }
           val pending = PendingIntent.getBroadcast(
             this@MainActivity,

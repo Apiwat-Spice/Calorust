@@ -294,7 +294,13 @@ export function syncAndroidNotificationSchedule(
     return;
   }
 
-  const deficit = buildDeficitSummary(todayDetail, settings.metrics, lang);
+  const now = new Date();
+  const todayLocalIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const activeMetrics =
+    settings.metrics.length > 0
+      ? settings.metrics
+      : DEFAULT_NOTIFICATION_SETTINGS.metrics;
+  const deficit = buildDeficitSummary(todayDetail, activeMetrics, lang);
   const items: Array<Record<string, unknown>> = [];
 
   if (settings.daily.enabled) {
@@ -305,6 +311,8 @@ export function syncAndroidNotificationSchedule(
         hour,
         minute,
         repeatingDaily: true,
+        dynamicDeficit: true,
+        onlyIfDeficit: false,
         title: lang === "en" ? "Calorust · Morning Check-in" : "Calorust · เตือนมื้อเช้า",
         body: deficit.body,
       });
@@ -316,6 +324,8 @@ export function syncAndroidNotificationSchedule(
         hour,
         minute,
         repeatingDaily: true,
+        dynamicDeficit: true,
+        onlyIfDeficit: false,
         title: lang === "en" ? "Calorust · Midday Check-in" : "Calorust · เตือนมื้อเที่ยง",
         body: deficit.body,
       });
@@ -327,19 +337,23 @@ export function syncAndroidNotificationSchedule(
         hour,
         minute,
         repeatingDaily: true,
+        dynamicDeficit: true,
+        onlyIfDeficit: false,
         title: lang === "en" ? "Calorust · Dinner Check-in" : "Calorust · เตือนมื้อเย็น",
         body: deficit.body,
       });
     }
   }
 
-  if (settings.endOfDay.enabled && deficit.hasDeficit) {
+  if (settings.endOfDay.enabled) {
     const { hour, minute } = parseHourMinute(settings.endOfDay.time);
     items.push({
       id: 2004,
       hour,
       minute,
-      repeatingDaily: false,
+      repeatingDaily: true,
+      dynamicDeficit: true,
+      onlyIfDeficit: true,
       title:
         lang === "en"
           ? "Calorust · End-of-Day Reminder"
@@ -353,6 +367,8 @@ export function syncAndroidNotificationSchedule(
       id: 2005,
       delayHours: settings.inactivity.hours,
       repeatingDaily: false,
+      dynamicDeficit: false,
+      onlyIfDeficit: false,
       title:
         lang === "en" ? "Calorust · We Miss You!" : "Calorust · อย่าลืมบันทึกอาหารนะ",
       body:
@@ -362,8 +378,30 @@ export function syncAndroidNotificationSchedule(
     });
   }
 
+  const context = {
+    lang,
+    scheduledDate: todayDetail?.summary.date ?? todayLocalIso,
+    metrics: activeMetrics,
+    goal: todayDetail
+      ? {
+          calories: todayDetail.summary.goal.calories,
+          carbsG: todayDetail.summary.goal.carbsG,
+          proteinG: todayDetail.summary.goal.proteinG,
+          fatG: todayDetail.summary.goal.fatG,
+        }
+      : null,
+    totals: todayDetail
+      ? {
+          calories: todayDetail.summary.totalCalories,
+          carbsG: todayDetail.summary.totalCarbsG,
+          proteinG: todayDetail.summary.totalProteinG,
+          fatG: todayDetail.summary.totalFatG,
+        }
+      : null,
+  };
+
   window.CaloriRustNative.scheduleNotifications(
-    JSON.stringify({ enabled: true, items }),
+    JSON.stringify({ enabled: true, context, items }),
   );
 }
 
